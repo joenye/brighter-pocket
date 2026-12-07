@@ -41,6 +41,7 @@ were part of Tolkara.
 |`translation/AppKit/PocketSettings.m` + patches 0010 to 0013|added to Tolkara's AppKit adapter + patches|the in-game settings: a button beside the on-screen controls, frame rate, performance overlay, orientation, safe-area border, input, the Steam session's state (below)|
 |patch 0025 (`translation/AppKit/TouchTrackpad.c`, `TouchControls.m`, `AppKit.m`)|patch|touch input: double-tap to right-click and a speed for the touch cursor, pinch to zoom in either input|
 |patch 0026 (Info.plists)|patch|the game keeps running in the background while its sound plays, so switching apps keeps its sessions|
+|`translation/Metal/BackgroundMetal.m` + patch 0047|added to Tolkara's Metal adapter + patch|stops background GPU commits iOS refuses (`MTLCommandBufferErrorNotPermitted`), preserves and replays background blit uploads on foreground, and delivers `windowDidChangeOcclusionState:`|
 |`launcher/Pocket/PocketLoadingView.m`, `PocketSignInViewController.m` + patch 0027|layer files + patch|the layer's own screens, in iOS's own style: the loading screen with the game's name, its step in plain words and a progress bar from the runtime log's lines (the launcher's technical status under Details), the Steam sign-in as a form sheet (account and password, a Steam Guard code or an approval pushed over it, a problem with its way on), and the in-game settings as a sheet like the Settings app's|
 |`translation/Metal/LegacyMetal.h` + patch 0003|helper + patch|the client's 536 shader libraries are AIR 1.8, which the on-device rewrap refused|
 |patch 0004 (`tools/translate_metallib.py`)|patch|the Mac fallback for a refused shader library could not read AIR 1.x libraries either|
@@ -291,5 +292,13 @@ that; the client never makes its own code writable, so all three apply:
 The audio adapters hold an `AVAudioSession` in the playback category while the game's sound
 runs; with `UIBackgroundModes` `audio` (patch 0026) iOS keeps the app running while it plays,
 so switching to another app (a browser, the Steam Mobile app for a Steam Guard code) leaves the
-game and its connections as they were. Metal work the game submits meanwhile is iOS's to
-refuse; the game draws again in the front.
+game and its connections as they were. iOS still forbids GPU execution in the background: any
+`MTLCommandBuffer` committed there fails with `MTLCommandBufferErrorNotPermitted`, while its
+completion handler still runs, which silently drops `MTLBlitCommandEncoder` uploads to Private
+textures and GPU buffer copies. `BackgroundMetal.m` and patch 0047 drain in-flight command
+buffers on entering the background, return nil immediately from `CAMetalLayer -nextDrawable`,
+deliver `windowDidChangeOcclusionState:` so the game paces itself while occluded, suppress
+background `commit` while preserving every blit (direct CPU copies for Shared buffers,
+snapshotted replay before the first foreground commit for Private textures and buffers, plus
+transition-boundary refusal recovery), and fire completion and presented handlers so the game's
+frame semaphores never deadlock.

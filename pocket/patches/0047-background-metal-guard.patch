@@ -1,0 +1,99 @@
+Guard Metal against background execution refusals and deliver window occlusion changes.
+
+With UIBackgroundModes "audio" (patch 0026) iOS keeps the game running while the player switches
+to another app, so its network connections stay open. iOS still forbids GPU execution in the
+background: any MTLCommandBuffer committed there fails with MTLCommandBufferErrorNotPermitted,
+while its completion handler still runs. Blit uploads to Private textures and GPU buffer copies
+are silently dropped, leaving room and entity assets empty until the game reloads them.
+
+Devices.m installs AKInstallBackgroundMetalGuard (pocket/translation/Metal/BackgroundMetal.m)
+before AKInstallBCTextureFallback so BC decoding runs before background snapshots: in-flight
+command buffers drain on entering background, background commits do not hit the GPU while
+preserving all blits (CPU fast path for Shared buffers, snapshotted replay before the first
+foreground commit for Private textures and buffers), completion and presented handlers still run
+so frame semaphores do not deadlock, and nextDrawable returns nil immediately instead of blocking
+for Core Animation's 1 s timeout. AppKit.m notifies windows with windowDidChangeOcclusionState:
+when entering or leaving the background so occluded frame pacing applies. Upstream candidate:
+brand-free, for any game kept alive in the background on iOS.
+
+--- a/translation/Metal/Devices.m
++++ b/translation/Metal/Devices.m
+@@ -188,6 +188,7 @@
+ }
+ extern void AKInstallMetalPresentationDiagnostics(id<MTLDevice> device);
+ extern void AKInstallManagedStorage(Class device);   // opt-in; see ManagedStorage.m
++extern void AKInstallBackgroundMetalGuard(id<MTLDevice> device);   // see BackgroundMetal.m
+ extern void AKInstallBCTextureFallback(id<MTLDevice> device);   // GPUs without BC; see BCTextures.m
+ extern void AKInstallMetalTrace(Class device);       // opt-in; see MetalTrace.m
+ static void addDesktopProperties(id<MTLDevice> device) {
+@@ -200,6 +201,7 @@
+         originalLibraryLoader=(LibraryLoader)method_getImplementation(method);
+         class_replaceMethod(cls,selector,(IMP)captureLibrary,method_getTypeEncoding(method));
+         AKInstallManagedStorage(cls);
++        AKInstallBackgroundMetalGuard(device);
+         AKInstallBCTextureFallback(device);
+         AKInstallMetalTrace(cls);
+     });
+--- a/translation/AppKit/AppKit.m
++++ b/translation/AppKit/AppKit.m
+@@ -829,7 +829,7 @@
+     AKLog(@"layer depth=%u ptr=%p class=%@ frame=%@ bounds=%@ hidden=%d opacity=%g super=%p",depth,layer,NSStringFromClass(layer.class),NSStringFromCGRect(layer.frame),NSStringFromCGRect(layer.bounds),layer.hidden,layer.opacity,layer.superlayer);
+     for(CALayer *child in layer.sublayers) logLayer(child,depth+1);
+ }
+-@implementation NSWindow { UIWindow *_uiWindow; AKHostView *_host; NSRect _contentRect; NSResponder *_firstResponder; NSUInteger _collectionBehavior; CALayer *_ak_scaleLayer; }
++@implementation NSWindow { UIWindow *_uiWindow; AKHostView *_host; NSRect _contentRect; NSResponder *_firstResponder; NSUInteger _collectionBehavior; CALayer *_ak_scaleLayer; BOOL _ak_backgrounded; }
+ - (instancetype)initWithContentRect:(NSRect)r styleMask:(NSUInteger)m backing:(NSUInteger)b defer:(BOOL)d {
+     static _Atomic NSInteger numbers;
+     if ((self = [super init])) { _contentRect = r; _styleMask=m; self.nextResponder = NSApp; _windowNumber = ++numbers; }
+@@ -873,7 +873,7 @@
+ - (CGFloat)backingScaleFactor { return (_uiWindow.screen ?: UIScreen.mainScreen).nativeScale; }
+ - (BOOL)isKeyWindow { return _uiWindow.isKeyWindow; }
+ - (BOOL)isVisible { return _uiWindow && !_uiWindow.hidden; }
+-- (NSUInteger)occlusionState { return self.isVisible && _uiWindow.windowScene.activationState!=UISceneActivationStateBackground ? 2 : 0; }
++- (NSUInteger)occlusionState { return self.isVisible && !_ak_backgrounded && _uiWindow.windowScene.activationState!=UISceneActivationStateBackground ? 2 : 0; }
+ - (NSPoint)mouseLocationOutsideOfEventStream { return _ak_mouseLocation; }
+ - (void)setMouseConfinementRect:(NSRect)rect {
+     if(!isfinite(rect.origin.x) || !isfinite(rect.origin.y) || !isfinite(rect.size.width) || !isfinite(rect.size.height))rect=CGRectZero;
+@@ -993,6 +993,11 @@
+     if([_delegate respondsToSelector:selector]) ((void (*)(id,SEL,id))[_delegate methodForSelector:selector])(_delegate,selector,notification);
+     [NSNotificationCenter.defaultCenter postNotification:notification];
+ }
++- (void)ak_setBackgrounded:(BOOL)backgrounded {
++    if (_ak_backgrounded == backgrounded) return;
++    _ak_backgrounded = backgrounded;
++    [self ak_notify:@"NSWindowDidChangeOcclusionStateNotification" selector:@selector(windowDidChangeOcclusionState:)];
++}
+ - (void)ak_logLayers {
+     AKLog(@"window diagnostic visible=%d key=%d scene=%ld view=%p viewLayer=%p",self.visible,self.keyWindow,(long)_uiWindow.windowScene.activationState,_contentView,_contentView.layer);
+     for(UIWindow *window in _uiWindow.windowScene.windows) AKLog(@"UIKit window %@ hidden=%d key=%d level=%g root=%@",window,window.hidden,window.keyWindow,window.windowLevel,window.rootViewController);
+@@ -1052,6 +1057,8 @@
+         NSApp=self; _queue = [NSMutableArray new]; _windows = [NSMutableArray new];
+         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(ak_becameActive:) name:UIApplicationDidBecomeActiveNotification object:nil];
+         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(ak_resignedActive:) name:UIApplicationWillResignActiveNotification object:nil];
++        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(ak_enteredBackground:) name:UIApplicationDidEnterBackgroundNotification object:nil];
++        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(ak_willEnterForeground:) name:UIApplicationWillEnterForegroundNotification object:nil];
+     }
+     return self;
+ }
+@@ -1064,12 +1071,21 @@
+ - (BOOL)isActive { return _active; }
+ - (void)ak_becameActive:(NSNotification *)notification {
+     (void)notification;
++    for (NSWindow *window in [_windows copy]) [window ak_setBackgrounded:NO];
+     if(!_active) { _active=YES; AKLog(@"application became active"); [self ak_notify:@"NSApplicationDidBecomeActiveNotification" sel:@selector(applicationDidBecomeActive:)]; }
+ }
+ - (void)ak_resignedActive:(NSNotification *)notification {
+     (void)notification;
+     if(_active) { _active=NO; [self ak_notify:@"NSApplicationDidResignActiveNotification" sel:@selector(applicationDidResignActive:)]; }
+ }
++- (void)ak_enteredBackground:(NSNotification *)notification {
++    (void)notification;
++    for (NSWindow *window in [_windows copy]) [window ak_setBackgrounded:YES];
++}
++- (void)ak_willEnterForeground:(NSNotification *)notification {
++    (void)notification;
++    for (NSWindow *window in [_windows copy]) [window ak_setBackgrounded:NO];
++}
+ - (void)activateIgnoringOtherApps:(BOOL)f { (void)f; if(UIApplication.sharedApplication.applicationState==UIApplicationStateActive) [self ak_becameActive:nil]; }
+ - (void)ak_notify:(NSString *)name sel:(SEL)sel {
+     NSNotification *n = [NSNotification notificationWithName:name object:self];

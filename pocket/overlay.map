@@ -57,6 +57,8 @@ pocket/launcher/Pocket/PocketAnalytics.h launcher/Pocket/PocketAnalytics.h add
 pocket/launcher/Pocket/PocketAnalytics.m launcher/Pocket/PocketAnalytics.m add
 # AIR 1.x Metal libraries for the on-device rewrap (used by pocket/patches/0003)
 pocket/translation/Metal/LegacyMetal.h translation/Metal/LegacyMetal.h add
+# Background Metal guard: prevents iOS from dropping background blit uploads (used by pocket/patches/0047)
+pocket/translation/Metal/BackgroundMetal.m translation/Metal/BackgroundMetal.m add
 # The Brighter Shores profile and its copy helper
 pocket/profiles/brighter-shores/profile.json profiles/brighter-shores/profile.json add
 pocket/profiles/brighter-shores/README.md profiles/brighter-shores/README.md add

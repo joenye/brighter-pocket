@@ -47,6 +47,18 @@ step "AIR 1.x module ends (host)"
 cc -std=c11 -Wall -Wextra -Werror -O1 -g "${SAN[@]}" -Ipocket/translation/Metal tests/metal_test.c -o "$OUT/metal_test"
 "$OUT/metal_test"
 
+step "background Metal guard (host GPU)"
+xcrun clang -fobjc-arc -Wall -Wextra -Werror -Wno-deprecated-declarations -O1 -g \
+    -I"$OUT/platform/translation/AKSupport" -I"$OUT/platform/translation/Metal" \
+    "$OUT/platform/translation/AKSupport/AKSupport.m" \
+    "$OUT/platform/translation/Metal/BCDecode.c" \
+    "$OUT/platform/translation/Metal/BCTextures.m" \
+    pocket/translation/Metal/BackgroundMetal.m \
+    tests/background_metal_test.m \
+    -framework Foundation -framework Metal -framework QuartzCore \
+    -o "$OUT/background_metal_test"
+"$OUT/background_metal_test"
+
 step "Steam session core (host)"
 cc -std=c11 -Wall -Wextra -Werror -O1 -g "${SAN[@]}" -fno-sanitize-recover=all tests/steam_session_test.c \
     pocket/launcher/Pocket/PocketSteam.c -o "$OUT/steam_session_test"
