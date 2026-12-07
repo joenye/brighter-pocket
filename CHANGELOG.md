@@ -14,6 +14,12 @@ most 200 characters), for players, with no dashes, emoji or exclamation marks.
 
 ## [Unreleased]
 
+## [0.9.7] - 2026-12-07
+
+Switching apps
+
+- Switching to another app and back no longer drops room or entity graphics.
+
 ## [0.9.6] - 2026-11-19
 
 Resolution
