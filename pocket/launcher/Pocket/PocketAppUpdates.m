@@ -1,6 +1,7 @@
 // Brighter Pocket's own updates (PocketAppUpdates.h): the newest version, read from the appcast the companion
 // reads, against the app's own; said in the in-game settings and once a version at the main menu.
 #import "PocketAppUpdates.h"
+#import "PocketCompanion.h"
 #include <stdatomic.h>
 
 NSString *const PocketAppUpdateDidChangeNotification = @"PocketAppUpdateDidChange";
@@ -149,7 +150,9 @@ static void TellIfNew(void) {
     [NSUserDefaults.standardUserDefaults setObject:latest forKey:ToldKey];
     UIAlertController *alert = [UIAlertController
         alertControllerWithTitle:[NSString stringWithFormat:@"Brighter Pocket %@ Is Available", latest]
-                         message:@"To update, open Brighter Pocket Companion on your Mac and choose Install Pocket."
+                         message:PocketGetsGameFromSteam()   // (the companion for Windows does not update itself)
+                                     ? @"To update, get the new Brighter Pocket Companion on your PC and choose Renew Pocket."
+                                     : @"To update, open Brighter Pocket Companion on your Mac and choose Install Pocket."
                   preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"What's New" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
         [UIApplication.sharedApplication openURL:[NSURL URLWithString:WhatsNewURL] options:@{} completionHandler:nil];

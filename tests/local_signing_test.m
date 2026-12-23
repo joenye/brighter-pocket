@@ -91,6 +91,18 @@ int main(int argc, char **argv) {
                           [NSFileManager.defaultManager contentsOfDirectoryAtPath:folder error:NULL].count == 2,
                           "a container the system did not refuse was removed");
 
+        // Which certificate it signs with: by fingerprint whatever its name (the companion for Windows gets
+        // "iPhone Developer: ..." ones, Xcode "Apple Development: ..." ones), the one given last of several.
+        NSData *mac = [@"one certificate" dataUsingEncoding:NSUTF8StringEncoding], *pc = [@"another" dataUsingEncoding:NSUTF8StringEncoding];
+        failures += check([IdentityToSignWith(@[pc], nil) isEqualToString:Fingerprint(pc)] && Fingerprint(pc).length == 40 &&
+                          [IdentityToSignWith(@[pc, pc], nil) isEqualToString:Fingerprint(pc)] &&
+                          [IdentityToSignWith(@[pc], Fingerprint(mac)) isEqualToString:Fingerprint(pc)],
+                          "the only certificate is not the one signed with");
+        failures += check([IdentityToSignWith(@[mac, pc], Fingerprint(pc)) isEqualToString:Fingerprint(pc)],
+                          "the certificate given last is not the one signed with");
+        failures += check([IdentityToSignWith(@[], nil) isEqualToString:@"Apple Development"],
+                          "with no certificate the signer is not asked for one by name, which says what is missing");
+
         // What the app refuses, with a reason a player can read, instead of a container.
         uint8_t notMachO[64] = {0};
         reason = nil;

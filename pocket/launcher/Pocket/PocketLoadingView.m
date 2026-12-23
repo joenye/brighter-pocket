@@ -8,6 +8,7 @@
 // are Core Animation layers changed from a background queue in explicit transactions, flushed
 // there, as Tolkara's startup activity is (launcher/App/StartupActivity.m).
 #import "PocketLoadingView.h"
+#import "PocketCompanion.h"
 #import "PocketAnalytics.h"
 #import "PocketGameUpdates.h"
 #import <QuartzCore/QuartzCore.h>
@@ -195,7 +196,8 @@ static CATextLayer *TextLayer(UIFont *font) {
         renew.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
         renew.textColor = UIColor.systemOrangeColor;
         NSString *date = [NSDateFormatter localizedStringFromDate:expiry dateStyle:NSDateFormatterFullStyle timeStyle:NSDateFormatterNoStyle];
-        renew.text = [NSString stringWithFormat:@"Pocket stops opening on %@. Connect to your Mac and click Renew Pocket in Brighter Pocket Companion.", date];
+        renew.text = [NSString stringWithFormat:@"Pocket stops opening on %@. Connect to your %@ and click Renew Pocket in Brighter Pocket Companion.",
+                                                date, PocketCompanionComputer()];
         [_stack addArrangedSubview:renew];
         [_stack setCustomSpacing:20 afterView:renew];
         [renew.widthAnchor constraintEqualToAnchor:_stack.widthAnchor].active = YES;

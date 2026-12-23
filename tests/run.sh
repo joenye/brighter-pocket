@@ -64,6 +64,13 @@ cc -std=c11 -Wall -Wextra -Werror -O1 -g "${SAN[@]}" -fno-sanitize-recover=all t
     pocket/launcher/Pocket/PocketSteam.c -o "$OUT/steam_session_test"
 "$OUT/steam_session_test"
 
+step "a download that was cut short goes on (host)"
+xcrun clang -fobjc-arc -O1 -g -Wall -Wextra -Werror -Wno-nullability-completeness "${SAN[@]}" -fno-sanitize-recover=all -iquote pocket/launcher/Pocket \
+    tests/depot_resume_test.m pocket/launcher/Pocket/PocketSteamClient.m -x c pocket/launcher/Pocket/PocketSteam.c \
+    pocket/launcher/Pocket/PocketZstd.c -framework Foundation -lz -lcompression -o "$OUT/depot_resume_test"
+rm -rf "$OUT/depot-resume" && mkdir -p "$OUT/depot-resume"
+"$OUT/depot_resume_test" "$OUT/depot-resume"
+
 step "touch trackpad gestures (host)"
 cc -std=c11 -Wall -Wextra -Werror -O1 -g "${SAN[@]}" -fno-sanitize-recover=all -I"$OUT/platform/translation/AppKit" \
     tests/trackpad_test.c "$OUT/platform/translation/AppKit/TouchTrackpad.c" -o "$OUT/trackpad_test"
@@ -97,6 +104,11 @@ fi
 
 step "every import of the client has a provider"
 "$PY" tools/analyze_client.py --out "$OUT/client-surface.md"
+
+step "the companion for Windows has the client's imports (windows/imports.json)"
+cp windows/imports.json "$OUT/imports.json"
+"$PY" tools/build_ios.py --companion windows --for-client --write-plan --out "$OUT/BrighterPocket-windows.ipa" > /dev/null
+cmp windows/imports.json "$OUT/imports.json" || { echo "it changed: commit windows/imports.json as it is now"; exit 1; }
 
 step "Tolkara's loader places the staged client"
 "$PY" tools/stage_client.py --out "$OUT/stage" > /dev/null

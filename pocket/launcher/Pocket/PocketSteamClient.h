@@ -24,6 +24,8 @@ typedef NS_ENUM(NSInteger, PocketSteamError) {
 @property(nonatomic, readonly) uint64_t accountID;
 // This session plays the game (startGame: told Steam so) and is online.
 @property(nonatomic, readonly, getter=isPlaying) BOOL playing;
+// startGame: told Steam so, whether or not the connection has dropped since.
+@property(nonatomic, readonly) BOOL startedGame;
 @property(nonatomic, readonly, copy) NSString *personaName;
 @property(nonatomic, readonly, getter=isOnline) BOOL online;
 // Steam's reason when it ended the session (an EResult; 0 while it has not).

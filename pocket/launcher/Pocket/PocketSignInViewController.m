@@ -2,6 +2,8 @@
 // an inset grouped list of up to four sections: what to know (a problem first, in red), the
 // fields, a waiting row, and the step's action, with a small line for support under the last.
 #import "PocketSignInViewController.h"
+#import "PocketCompanion.h"
+#import "PocketGameUpdates.h"
 
 static const NSUInteger CodeLength = 5;   // a Steam Guard code: five letters and digits
 
@@ -249,7 +251,9 @@ typedef NS_ENUM(NSInteger, StepSection) { SectionInfo, SectionFields, SectionWai
     [self showPassword:NO];
 
     PocketSignInStep *step = [PocketSignInStep new];
-    step.message = @"Brighter Shores plays with your Steam account. Sign in to play online.";
+    step.message = PocketGetsGameFromSteam() && !PocketGameOnDevice()
+        ? @"Sign in with the Steam account that has Brighter Shores. The game then downloads to this device, about 1 GB."
+        : @"Brighter Shores plays with your Steam account. Sign in to play online.";
     step.problem = problem;
     step.fields = @[name, password];
     step.fieldsNote = @"Your password goes only to Steam. This device keeps Steam's sign-in in its keychain, so you won't be asked every time.";

@@ -191,6 +191,13 @@ static NSArray<NSNumber *> *frameRates(NSInteger maximum) {
 - (BOOL)cursor;
 @end
 
+// The computer whose Brighter Pocket Companion set the app up ("Mac", or "PC"), as the launcher's
+// PocketCompanion.h reads it.
+static NSString *CompanionComputer(void) {
+    id computer = [NSBundle.mainBundle objectForInfoDictionaryKey:@"PocketCompanionComputer"];
+    return [computer isKindOfClass:NSString.class] && [computer length] ? computer : @"Mac";
+}
+
 // When Apple's signature for this build runs out: embedded.mobileprovision's ExpirationDate
 // (the plist inside its signed envelope), or nil without one (the simulator, an unsigned build).
 static NSDate *SignatureExpiry(void) {
@@ -306,7 +313,10 @@ static NSString *const TolkaraURL = @"https://github.com/tolkara/tolkara";
 - (NSString *)tableView:(__unused UITableView *)table titleForFooterInSection:(NSInteger)section {
     switch ((PanelSection)section) {
         case PanelUpdate:
-            return [self rowsIn:section].count ? @"To update, open Brighter Pocket Companion on your Mac and choose Install Pocket." : nil;
+            if (![self rowsIn:section].count) return nil;
+            return [CompanionComputer() isEqualToString:@"Mac"]
+                ? @"To update, open Brighter Pocket Companion on your Mac and choose Install Pocket."
+                : @"To update, get the new Brighter Pocket Companion on your PC and choose Renew Pocket.";
         case PanelDisplay: return @"Max is the screen's own rate; a lower cap saves battery. A lower resolution is smoother and saves battery, but looks softer. Rotate follows the way the device is held.";
         case PanelControls:
             return [_settings cursor] ? @"Slide to move the cursor, tap to click, double-tap or tap with two fingers to right-click, and drag two fingers to scroll."
@@ -624,7 +634,7 @@ static UIImage *appIcon(void) { return [UIImage imageNamed:@"AppIcon"] ?: [UIIma
             if (expiry) {
                 NSString *date = [NSDateFormatter localizedStringFromDate:expiry dateStyle:NSDateFormatterLongStyle timeStyle:NSDateFormatterNoStyle];
                 [lines addObject:expiry.timeIntervalSinceNow < 2 * 86400
-                    ? [NSString stringWithFormat:@"Stops opening on %@: renew it from your Mac", date]
+                    ? [NSString stringWithFormat:@"Stops opening on %@: renew it from your %@", date, CompanionComputer()]
                     : [NSString stringWithFormat:@"Works until %@", date]];
             }
             content.secondaryText = lines.count ? [lines componentsJoinedByString:@"\n"] : nil;

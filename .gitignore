@@ -12,3 +12,9 @@
 /local.env
 __pycache__/
 *.pyc
+
+# The companion for Windows: cargo's build, and the app it carries (tools/build_ios.py --companion windows).
+/windows/target/
+/windows/app/gen/
+/windows/app/Pocket.ipa
+/windows/app/licenses.txt

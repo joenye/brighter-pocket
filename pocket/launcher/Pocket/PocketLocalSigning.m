@@ -257,6 +257,47 @@ static BOOL RefusedByIOS(NSString *path) {
 }
 #endif
 
+// --- which identity -------------------------------------------------------------------------------
+static NSString *Fingerprint(NSData *certificate) {
+    uint8_t digest[CC_SHA1_DIGEST_LENGTH];
+    CC_SHA1(certificate.bytes, (CC_LONG)certificate.length, digest);
+    NSMutableString *hex = [NSMutableString string];
+    for (size_t i = 0; i < sizeof digest; i++) [hex appendFormat:@"%02X", digest[i]];
+    return hex;
+}
+static NSString *IdentityNote(void) { return [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/LocalSigning/identity.txt"]; }
+
+#if !TARGET_OS_SIMULATOR   // (there the container is signed ad hoc)
+// The certificate to sign with, of the ones whose keys are here, as the signer takes it: by its SHA-1. Never by its
+// name, which says how it was asked for: Xcode's are "Apple Development: ...", the ones the companion for Windows
+// gets are "iPhone Developer: ...". The one given last (`given`, from the note ImportOffered leaves), else the only
+// one; neither, and it is Xcode's name, as before 1.0.0.
+static NSString *IdentityToSignWith(NSArray<NSData *> *certificates, NSString *_Nullable given) {
+    NSMutableOrderedSet<NSString *> *here = [NSMutableOrderedSet orderedSet];
+    for (NSData *certificate in certificates) [here addObject:Fingerprint(certificate)];
+    if (given.length && [here containsObject:given]) return given;
+    return here.count == 1 ? here.firstObject : @"Apple Development";
+}
+
+// The certificates whose private keys are in the app's keychain.
+static NSArray<NSData *> *IdentityCertificates(void) {
+    CFTypeRef found = NULL;
+    OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)@{(__bridge id)kSecClass: (__bridge id)kSecClassIdentity,
+                                                                      (__bridge id)kSecMatchLimit: (__bridge id)kSecMatchLimitAll,
+                                                                      (__bridge id)kSecReturnRef: @YES}, &found);
+    NSArray *identities = found ? CFBridgingRelease(found) : nil;
+    NSMutableArray<NSData *> *certificates = [NSMutableArray array];
+    if (status != errSecSuccess) return certificates;
+    for (id identity in identities) {
+        SecCertificateRef certificate = NULL;
+        if (SecIdentityCopyCertificate((__bridge SecIdentityRef)identity, &certificate) != errSecSuccess || !certificate) continue;
+        [certificates addObject:CFBridgingRelease(SecCertificateCopyData(certificate))];
+        CFRelease(certificate);
+    }
+    return certificates;
+}
+#endif
+
 // --- building and signing ---------------------------------------------------------------------
 static BOOL BuildContainer(NSString *executable, NSString *output, NSString **reason) {
     NSError *error = nil;
@@ -278,7 +319,9 @@ static BOOL BuildContainer(NSString *executable, NSString *output, NSString **re
 #if TARGET_OS_SIMULATOR
         sgl_sign(unsignedPath, output, ContainerIdentifier(), nil, nil, SGL_MODE_ADHOC, NO);
 #else
-        sgl_sign(unsignedPath, output, ContainerIdentifier(), @"Apple Development", nil, SGL_MODE_KEYCHAIN, NO);
+        NSArray<NSString *> *note = [[NSString stringWithContentsOfFile:IdentityNote() encoding:NSUTF8StringEncoding error:NULL] componentsSeparatedByString:@"\n"];
+        sgl_sign(unsignedPath, output, ContainerIdentifier(), IdentityToSignWith(IdentityCertificates(), note.count > 1 ? note[1] : nil),
+                 nil, SGL_MODE_KEYCHAIN, NO);
 #endif
         signedAndVerified = sgl_verify(output) == 0;
         if (!signedAndVerified) Refuse(reason, @"the signed page container failed its own check");
@@ -286,14 +329,14 @@ static BOOL BuildContainer(NSString *executable, NSString *output, NSString **re
         // Signed well, and still not for iOS: the identity is one this install no longer goes by.
         else if (RefusedByIOS(output)) {
             signedAndVerified = NO;
-            Refuse(reason, @"iOS does not accept this device's developer identity for the game: run Brighter Pocket Companion's Install again with the device connected");
+            Refuse(reason, @"iOS does not accept this device's developer identity for the game: install Pocket again from Brighter Pocket Companion with the device connected");
         }
 #endif
     } @catch (NSException *failure) {
         BOOL none = [failure.reason containsString:@"no code-signing identities"];
         BOOL stale = [failure.reason containsString:@"no valid code-signing identity"] || [failure.reason containsString:@"expired"];
-        Refuse(reason, none ? @"this device has no developer identity to sign with yet: run Brighter Pocket Companion's Install once with the device connected"
-                     : stale ? @"the developer identity on this device has expired: run Brighter Pocket Companion's Install again with the device connected"
+        Refuse(reason, none ? @"this device has no developer identity to sign with yet: install Pocket again from Brighter Pocket Companion with the device connected"
+                     : stale ? @"the developer identity on this device has expired: install Pocket again from Brighter Pocket Companion with the device connected"
                              : failure.reason);
     }
     [files removeItemAtPath:unsignedPath error:NULL];
@@ -345,7 +388,10 @@ static void ImportOffered(void) {
     NSString *passphrase = nil;
     for (NSString *argument in NSProcessInfo.processInfo.arguments)
         if ([argument hasPrefix:PassphraseArgument]) passphrase = [argument substringFromIndex:PassphraseArgument.length];
-    if (!passphrase.length) { NSLog(@"[signing] a developer identity was offered without its passphrase; deleted"); return; }
+    // From the companion for Windows, which cannot launch the app with an argument: in the Info.plist it signed
+    // (windows/core/src/bundle.rs), new with each install; the identity itself came over the cable apart from it.
+    if (!passphrase.length) passphrase = [NSBundle.mainBundle objectForInfoDictionaryKey:@"PocketSigningIdentityPassphrase"];
+    if (![passphrase isKindOfClass:NSString.class] || !passphrase.length) { NSLog(@"[signing] a developer identity was offered without its passphrase; deleted"); return; }
     CFArrayRef items = NULL;
     OSStatus status = SecPKCS12Import((__bridge CFDataRef)bundle,
                                       (__bridge CFDictionaryRef)@{(__bridge id)kSecImportExportPassphrase: passphrase}, &items);
@@ -365,38 +411,31 @@ static void ImportOffered(void) {
         if (added == errSecSuccess || added == errSecDuplicateItem) kept++;
     }
     // A note for the Mac (tools/give_signing_identity.sh): the certificate's name, its SHA-1 (the
-    // Mac gives the identity again when its own differs: renewed, another team) and how many
-    // chain certificates came with it (none: given again). Nothing secret.
+    // Mac gives the identity again when its own differs: renewed, another team; signing here goes
+    // by it) and how many chain certificates came with it (none: given again). Nothing secret.
     SecCertificateRef leaf = NULL;
     NSString *name = @"a developer identity", *fingerprint = @"";
     if (SecIdentityCopyCertificate((__bridge SecIdentityRef)identity, &leaf) == errSecSuccess && leaf) {
         name = CFBridgingRelease(SecCertificateCopySubjectSummary(leaf));
-        NSData *der = CFBridgingRelease(SecCertificateCopyData(leaf));
-        uint8_t digest[CC_SHA1_DIGEST_LENGTH];
-        CC_SHA1(der.bytes, (CC_LONG)der.length, digest);
-        NSMutableString *hex = [NSMutableString string];
-        for (size_t i = 0; i < sizeof digest; i++) [hex appendFormat:@"%02X", digest[i]];
-        fingerprint = hex;
+        fingerprint = Fingerprint(CFBridgingRelease(SecCertificateCopyData(leaf)));
         CFRelease(leaf);
     }
     [[NSString stringWithFormat:@"%@\n%@\n%lu\n", name, fingerprint, (unsigned long)kept]
-        writeToFile:[folder stringByAppendingPathComponent:@"identity.txt"] atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        writeToFile:IdentityNote() atomically:YES encoding:NSUTF8StringEncoding error:NULL];
     NSLog(@"[signing] developer identity kept in the keychain, with %lu of %lu chain certificate(s)",
           (unsigned long)kept, (unsigned long)chain.count);
 }
 
-// --- containers iOS refuses ---------------------------------------------------------------------
-#if !TARGET_OS_SIMULATOR
-// Whether the app can sign: a developer identity is in its keychain.
-static BOOL HasIdentity(void) {
-    CFTypeRef found = NULL;
-    OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)@{(__bridge id)kSecClass: (__bridge id)kSecClassIdentity,
-                                                                      (__bridge id)kSecMatchLimit: (__bridge id)kSecMatchLimitOne,
-                                                                      (__bridge id)kSecReturnRef: @YES}, &found);
-    if (found) CFRelease(found);
-    return status == errSecSuccess;
+BOOL PocketLocalSigningReady(void) {
+#if TARGET_OS_SIMULATOR
+    return YES;
+#else
+    return IdentityCertificates().count > 0;
+#endif
 }
 
+// --- containers iOS refuses ---------------------------------------------------------------------
+#if !TARGET_OS_SIMULATOR
 // The page containers in `folder` (<SHA-256 of an executable>.dylib) that iOS refuses, removed
 // when the app can sign them again; how many went. One iOS refuses can never start the game,
 // and while it is there the start does not make its own (launcher/App/main.m signs only a build
@@ -409,7 +448,7 @@ static NSUInteger DropRefusedContainers(NSString *folder) {
         if (![name.pathExtension isEqualToString:@"dylib"] || name.stringByDeletingPathExtension.length != 64) continue;
         NSString *path = [folder stringByAppendingPathComponent:name];
         if (!RefusedByIOS(path)) continue;
-        if (!asked) { canSign = HasIdentity(); asked = YES; }
+        if (!asked) { canSign = PocketLocalSigningReady(); asked = YES; }
         if (!canSign) {
             NSLog(@"[signing] iOS refuses the page container %@; no developer identity here to sign it again", name);
             continue;

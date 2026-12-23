@@ -19,6 +19,7 @@
 #include <stdatomic.h>
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <math.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -33,6 +34,8 @@ enum { FileFlagExecutable = 32, FileFlagDirectory = 64, FileFlagSymlink = 512 };
 static const int Parallel = 8;              // chunks in flight at once
 static const NSTimeInterval ChunkWait = 60; // for one chunk from one server
 static const int Attempts = 4;              // servers tried for one request
+static const NSTimeInterval AttemptWaits[] = {0, 0.5, 2, 5};   // before each: a connection that dropped has time to come back
+static const int64_t SpareSpace = 192 << 20;   // beside the files: the signed copy of the game's code, twice while it is made
 
 static NSError *DepotError(PocketDepotError code, NSString *what) {
     return [NSError errorWithDomain:PocketDepotErrorDomain code:code userInfo:@{NSLocalizedDescriptionKey: what}];
@@ -455,6 +458,7 @@ static NSData *Unzip(NSData *zip) {
     NSUInteger first = arc4random_uniform((uint32_t)hosts.count);
     NSError *last = nil;
     for (int attempt = 0; attempt < Attempts; attempt++) {
+        if (AttemptWaits[attempt] > 0) [NSThread sleepForTimeInterval:AttemptWaits[attempt]];
         NSString *host = hosts[(first + attempt) % hosts.count];
         NSData *body = [self get:[NSURL URLWithString:[NSString stringWithFormat:@"https://%@/%@", host, path]] error:&last];
         if (body) return body;
@@ -588,12 +592,15 @@ static NSData *Unzip(NSData *zip) {
         NSDictionary *attributes = [manager attributesOfItemAtPath:staged error:NULL];
         if (attributes && attributes.fileSize == file.size && [FileSHA1(staged) isEqualToData:file.sha]) { advance((int64_t)file.size); continue; }
         [work addObject:file];
-        toWrite += (int64_t)file.size;
+        // (what an earlier attempt already takes of it is not needed again)
+        struct stat part;
+        BOOL begun = lstat([staged stringByAppendingString:@".part"].fileSystemRepresentation, &part) == 0 && part.st_size == (off_t)file.size;
+        toWrite += (int64_t)file.size - (begun ? MIN((int64_t)part.st_blocks * 512, (int64_t)file.size) : 0);
     }
     NSNumber *free = [manager attributesOfFileSystemForPath:NSHomeDirectory() error:NULL][NSFileSystemFreeSize];
-    if (free && free.longLongValue < toWrite + (64 << 20)) {
-        if (error) *error = DepotError(PocketDepotErrorNoSpace, [NSString stringWithFormat:@"the update needs %.1f GB free on this device",
-                                                                  (toWrite + (64 << 20)) / 1e9]);
+    if (free && free.longLongValue < toWrite + SpareSpace) {
+        if (error) *error = DepotError(PocketDepotErrorNoSpace, [NSString stringWithFormat:@"%.1f GB has to be free",
+                                                                  ceil((toWrite + SpareSpace) / 1e8) / 10]);
         return NO;
     }
     for (DepotFile *file in files) {
@@ -614,7 +621,9 @@ static NSData *Unzip(NSData *zip) {
 }
 
 // One file: cloned whole from the existing build when it is the same; otherwise each chunk from
-// the existing file where its bytes match there, else from the servers, several at once.
+// the existing file where its bytes match there, else from the servers, several at once. Cut
+// short, the part written stays for the next attempt, which checks each chunk and fetches the
+// rest: two files are most of the game, too much to start again.
 - (BOOL)writeFile:(DepotFile *)file staging:(NSString *)staging existing:(NSString *)existing
           advance:(void (^)(int64_t))advance cancelled:(BOOL (^)(void))cancelled error:(NSError **)error {
     NSFileManager *manager = NSFileManager.defaultManager;
@@ -622,16 +631,18 @@ static NSData *Unzip(NSData *zip) {
     NSString *partial = [target stringByAppendingString:@".part"];
     NSString *old = existing ? [existing stringByAppendingPathComponent:file.path] : nil;
     [manager createDirectoryAtPath:target.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:NULL];
-    [manager removeItemAtPath:partial error:NULL];
+    struct stat part;
+    BOOL resumes = lstat(partial.fileSystemRepresentation, &part) == 0 && S_ISREG(part.st_mode) && part.st_size == (off_t)file.size;
+    if (!resumes) [manager removeItemAtPath:partial error:NULL];
     mode_t mode = file.flags & FileFlagExecutable ? 0755 : 0644;
     NSDictionary *oldAttributes = old ? [manager attributesOfItemAtPath:old error:NULL] : nil;
-    if (oldAttributes.fileSize == file.size && [FileSHA1(old) isEqualToData:file.sha] &&
+    if (!resumes && oldAttributes.fileSize == file.size && [FileSHA1(old) isEqualToData:file.sha] &&
         copyfile(old.fileSystemRepresentation, partial.fileSystemRepresentation, NULL, COPYFILE_CLONE) == 0) {
         chmod(partial.fileSystemRepresentation, mode);
         [manager removeItemAtPath:target error:NULL];
         if (rename(partial.fileSystemRepresentation, target.fileSystemRepresentation) == 0) { advance((int64_t)file.size); return YES; }
     }
-    int fd = open(partial.fileSystemRepresentation, O_RDWR | O_CREAT | O_TRUNC, mode);
+    int fd = open(partial.fileSystemRepresentation, O_RDWR | O_CREAT, mode);
     if (fd < 0 || ftruncate(fd, (off_t)file.size) != 0) {
         if (fd >= 0) close(fd);
         if (error) *error = DepotError(PocketDepotErrorFiles, [NSString stringWithFormat:@"%@ could not be written", file.path]);
@@ -645,6 +656,11 @@ static NSData *Unzip(NSData *zip) {
     dispatch_queue_t queue = dispatch_get_global_queue(QOS_CLASS_UTILITY, 0);
     for (DepotChunk *chunk in file.chunks) {
         if (atomic_load(&failed) || (cancelled && cancelled())) break;
+        if (resumes) {
+            NSMutableData *here = [NSMutableData dataWithLength:chunk.size];
+            if (pread(fd, here.mutableBytes, chunk.size, (off_t)chunk.offset) == (ssize_t)chunk.size &&
+                [SHA1(here.bytes, here.length) isEqualToData:chunk.sha]) { advance(chunk.size); continue; }
+        }
         // The same bytes at the same place in the existing file: no download.
         if (oldFD >= 0 && chunk.offset + chunk.size <= oldAttributes.fileSize) {
             NSMutableData *here = [NSMutableData dataWithLength:chunk.size];
@@ -673,9 +689,9 @@ static NSData *Unzip(NSData *zip) {
     if (!failed && !(synced && [FileSHA1(partial) isEqualToData:file.sha])) {
         failed = true;
         failure = DepotError(PocketDepotErrorCorrupt, [NSString stringWithFormat:@"%@ did not verify", file.path]);
+        [manager removeItemAtPath:partial error:NULL];   // whole and wrong: nothing in it to go on from
     }
     if (failed) {
-        [manager removeItemAtPath:partial error:NULL];
         if (error) *error = failure;
         return NO;
     }

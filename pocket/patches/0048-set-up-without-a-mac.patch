@@ -1,0 +1,86 @@
+An app set up without a Mac gets the game from Steam itself, the first time too.
+
+The companion for Windows (windows/, docs/windows.md) installs a ready-made app and cannot copy the
+game over: it has none. Its app says so in its Info.plist (PocketGameFromSteam, PocketCompanionComputer;
+tools/build_ios.py --companion windows). With no game yet, a plain launch then signs in to Steam and
+downloads it (launcher/Pocket/PocketSteamLaunch.m, PocketGameUpdates.m) with its progress on the
+loading screen, where the Mac's app waits for the copy (0044), and starts it, once it has the identity
+to sign the game's code with (PocketLocalSigning.m). The setup text names the computer that set the
+app up. The Mac's app sets neither key and stays as it was.
+Upstream note: Brighter Pocket's own.
+
+--- a/launcher/App/main.m
++++ b/launcher/App/main.m
+@@ -12,6 +12,7 @@
+ #import "SignedFileProbe.h"
+ #import "StartupActivity.h"
+ #import "../Cloud/SteamCloudCoordinator.h"
++#import "../Pocket/PocketCompanion.h"
+ #import "../Pocket/PocketSteamLaunch.h"
+ #import "../Pocket/PocketLocalSigning.h"
+ #import "../Pocket/PocketLoadingView.h"
+@@ -237,8 +238,9 @@
+         // An unusable per-launch mode or preselection never falls back; say so.
+         if (TKExecutionModeSourceIsInvalid(source))
+             self.libraryController.notice=[[NSBundle.mainBundle objectForInfoDictionaryKey:TKExecutionModePreselectionKey] length]
+-                ? [NSString stringWithFormat:@"%@ needs setting up again from your Mac. Open %@ Companion there and click Build and Install Again.",
+-                   TKAppDisplayName(),[NSBundle.mainBundle objectForInfoDictionaryKey:@"TolkaraAppName"] ?: TKAppDisplayName()]
++                ? [NSString stringWithFormat:@"%@ needs setting up again from your %@. Open %@ Companion there and %@.",
++                   TKAppDisplayName(),PocketCompanionComputer(),[NSBundle.mainBundle objectForInfoDictionaryKey:@"TolkaraAppName"] ?: TKAppDisplayName(),
++                   PocketGetsGameFromSteam() ? @"choose Renew Pocket" : @"click Build and Install Again"]
+                 : [NSString stringWithFormat:@"Execution mode not set: %@. Choose one with Execution Mode before starting an app.",source];
+         self.navigation=[[UINavigationController alloc] initWithRootViewController:self.libraryController];
+         self.window.rootViewController=self.navigation;
+@@ -293,7 +295,8 @@
+ }
+ - (void)needsSettingUpAgain {
+     [self showStatusScreen];
+-    self.status.text=@"Pocket needs setting up again. Open Brighter Pocket Companion on your Mac and choose Install Pocket.";
++    self.status.text=[NSString stringWithFormat:@"Pocket needs setting up again. Open Brighter Pocket Companion on your %@ and choose %@.",
++                      PocketCompanionComputer(),PocketCompanionInstallName()];
+     [self showStartStopped];
+ }
+ - (void)showStartStopped {
+@@ -359,6 +362,7 @@
+ - (void)waitForGame {
+     [self showStatusScreen];
+     [self.loading setDetailsOffered:NO];   // (nothing under Details yet: what the screen says is all there is)
++    if (PocketGetsGameFromSteam()) { [self downloadGame]; return; }
+     self.status.text=@"Waiting for the game from your Mac…";
+     __block unsigned long long lastSize=0;
+     __block NSUInteger steady=0;
+@@ -385,6 +389,34 @@
+         [strongSelf startDefaultApp];
+     }];
+ }
++// Brighter Pocket: set up without a Mac (docs/windows.md), no computer copies the game here. The player signs in to
++// Steam first, the game downloads with its progress on the loading screen, and then it starts. Left or cut short,
++// the next opening goes on from what came.
++- (void)downloadGame {
++    // Without an identity to sign the game's code with, nothing downloaded could start: said now, not 1 GB later. The
++    // companion hands it over after the install, so an app opened before that has it at the next opening.
++    if (!PocketLocalSigningReady()) {
++        self.status.text=[NSString stringWithFormat:@"Pocket isn't ready yet. Close it in the app switcher and open it again. If it still says this, connect to your %@, open Brighter Pocket Companion and choose %@.",
++                          PocketCompanionComputer(),PocketCompanionInstallName()];
++        [self showStartStopped];
++        return;
++    }
++    UIApplication.sharedApplication.idleTimerDisabled=YES;   // (asleep, iOS would stop the download)
++    self.status.text=@"Signing in to Steam…";
++    __weak AKHostSceneDelegate *weakSelf=self;
++    dispatch_block_t settled=^{
++        AKHostSceneDelegate *strongSelf=weakSelf;
++        if (!strongSelf) return;
++        if ([strongSelf defaultStartableApp]) {
++            [strongSelf.loading setDetailsOffered:YES];
++            [strongSelf startDefaultApp];
++            return;
++        }
++        strongSelf.status.text=@"Brighter Shores isn't here yet. Close Pocket in the app switcher and open it again to sign in to Steam and download it.";
++        [strongSelf showStartStopped];
++    };
++    if (!PocketSteamPrepareLaunch(@"brighter-shores",self.window.rootViewController,self.status,settled)) settled();
++}
+ // --app=<identifier> selects an app for development runs (the library UUID or
+ // its profile id); otherwise the most recently started one (or a profile app)
+ // is used. Discovery runs first: on a fresh launch nothing has populated the

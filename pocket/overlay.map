@@ -29,6 +29,9 @@ pocket/launcher/Pocket/PocketZstd.c launcher/Pocket/PocketZstd.c add
 pocket/launcher/Pocket/zstd/zstd_decompress.inc launcher/Pocket/zstd/zstd_decompress.inc add
 pocket/launcher/Pocket/zstd/zstd_decompress.h launcher/Pocket/zstd/zstd_decompress.h add
 pocket/launcher/Pocket/zstd/LICENSE launcher/Pocket/zstd/LICENSE add
+# Which companion set the app up, the Mac's or the one for Windows (windows/), for the app's text and its first download (pocket/patches/0048)
+pocket/launcher/Pocket/PocketCompanion.h launcher/Pocket/PocketCompanion.h add
+pocket/launcher/Pocket/PocketCompanion.m launcher/Pocket/PocketCompanion.m add
 # Local signing on the device: the page container for a new game build made and signed by the app itself (called by pocket/patches/0024)
 pocket/launcher/Pocket/PocketLocalSigning.h launcher/Pocket/PocketLocalSigning.h add
 pocket/launcher/Pocket/PocketLocalSigning.m launcher/Pocket/PocketLocalSigning.m add

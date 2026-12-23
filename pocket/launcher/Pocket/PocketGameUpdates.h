@@ -30,9 +30,15 @@ FOUNDATION_EXPORT NSString *const PocketSteamBranchKey;
 FOUNDATION_EXPORT NSString *const PocketSteamBranchesKey;
 
 // Main thread, before the game starts. client: signed in, or nil (the game starts offline: a
-// build downloaded earlier still goes in place). done runs on the main thread once the game on
-// the device is the one to start.
-FOUNDATION_EXPORT void PocketGameUpdateBeforeLaunch(PocketSteamClient *_Nullable client, UIViewController *presenter, dispatch_block_t done);
+// build downloaded earlier still goes in place). online, called off the main thread before
+// another try: a client that is online, the same one or a new connection (nil: Steam is out of
+// reach). done runs on the main thread once the game on the device is the one to start.
+FOUNDATION_EXPORT void PocketGameUpdateBeforeLaunch(PocketSteamClient *_Nullable client, PocketSteamClient *_Nullable (^_Nullable online)(void),
+                                                    UIViewController *presenter, dispatch_block_t done);
+
+// The game is on this device. Without it (PocketCompanion.h, PocketGetsGameFromSteam) the update before the
+// launch is its first download, which the launch waits for however long Steam takes.
+FOUNDATION_EXPORT BOOL PocketGameOnDevice(void);
 
 // The game's session is signed in (late, or again): check now, and every few minutes from here.
 FOUNDATION_EXPORT void PocketBuildsSessionReady(void);

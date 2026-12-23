@@ -336,6 +336,13 @@ static void PocketSend(void *context, const uint8_t *frame, size_t size) {
     return playing && self.online;
 }
 
+- (BOOL)startedGame {
+    [_condition lock];
+    BOOL started = _appID != 0;
+    [_condition unlock];
+    return started;
+}
+
 - (NSString *)personaName {
     [_condition lock];
     NSString *name = @(pocket_steam_persona_name(_session));

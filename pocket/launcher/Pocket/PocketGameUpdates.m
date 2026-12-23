@@ -44,7 +44,7 @@ static NSString *FailureText(NSError *error) {
     if (ours && error.code == PocketDepotErrorNetwork) return @"Steam's servers didn't answer. Check that this device is online, then try again. What came so far is kept.";
     if (ours && error.code == PocketDepotErrorNotOwned) return @"Steam didn't let this account download Brighter Shores.";
     if (ours && error.code == PocketDepotErrorCorrupt) return @"Part of the download didn't check out. Try again: it is fetched again.";
-    return [NSString stringWithFormat:@"The update couldn't finish (%@). What came so far is kept.", error.localizedDescription ?: @"an unknown error"];
+    return [NSString stringWithFormat:@"The download couldn't finish (%@). What came so far is kept.", error.localizedDescription ?: @"an unknown error"];
 }
 
 // --- the service ----------------------------------------------------------------------------------
@@ -158,8 +158,17 @@ static NSString *FailureText(NSError *error) {
     self.cancel = NO;
     [self onMain:^{ self.state = BuildsDownloading; self.done = 0; self.total = 0; [self changed]; }];
     __block NSTimeInterval shown = 0;
-    UIBackgroundTaskIdentifier background = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"update" expirationHandler:nil];
+    // A little longer once the player leaves the app, given back when iOS says the time is up: it ends an app that
+    // keeps it. The download then stops with the app and goes on when it is open again.
+    __block UIBackgroundTaskIdentifier background = UIBackgroundTaskInvalid;   // main thread
+    dispatch_block_t giveBack = ^{
+        if (background == UIBackgroundTaskInvalid) return;
+        [UIApplication.sharedApplication endBackgroundTask:background];
+        background = UIBackgroundTaskInvalid;
+    };
+    [self onMain:^{ background = [UIApplication.sharedApplication beginBackgroundTaskWithName:@"update" expirationHandler:giveBack]; }];
     NSString *label = self.latestLabel;
+    BOOL first = !self.installed.installed;
     BOOL staged = [self.installed stage:release depot:depot progress:^(int64_t done, int64_t total) {
         NSTimeInterval now = NSDate.timeIntervalSinceReferenceDate;
         @synchronized (self) {
@@ -168,10 +177,11 @@ static NSString *FailureText(NSError *error) {
         }
         [self onMain:^{ self.done = done; self.total = total; [self changed]; }];
         if (!self.gameRunning)
-            Progress([NSString stringWithFormat:@"Updating to %@… %.0f of %.0f MB", label ?: @"Steam's build", done / 1e6, total / 1e6],
+            Progress([NSString stringWithFormat:first ? @"Downloading Brighter Shores %@… %.0f of %.0f MB. Keep Pocket open." : @"Updating to %@… %.0f of %.0f MB",
+                                                label ?: @"Steam's build", done / 1e6, total / 1e6],
                      @(total ? (double)done / total : 1));
     } cancelled:^BOOL { return self.cancel; } error:error];
-    [UIApplication.sharedApplication endBackgroundTask:background];
+    [self onMain:giveBack];
     NSError *failure = staged || !error ? nil : *error;
     [self onMain:^{
         self.state = staged ? BuildsReady : BuildsFailed;
@@ -252,8 +262,9 @@ static NSString *FailureText(NSError *error) {
 
 // --- before the game starts --------------------------------------------------------------------------
 @interface PocketGameUpdate : NSObject
-@property(nonatomic, nullable) PocketSteamClient *client;
+@property(atomic, nullable) PocketSteamClient *client;
 @property(nonatomic) UIViewController *presenter;
+@property(nonatomic, copy, nullable) PocketSteamClient *_Nullable (^online)(void);
 @property(nonatomic, copy, nullable) dispatch_block_t done;
 @property(nonatomic, nullable) PocketSignInViewController *screen;
 @property(atomic) BOOL launched;   // the game went on without waiting for the check
@@ -319,9 +330,11 @@ static NSString *FailureText(NSError *error) {
             [builds refreshInstalledLabel];
         }
         if (!self.client) { [self onMain:^{ [self finish]; }]; return; }
-        Progress(@"Checking for updates…", nil);
+        // No game yet: there is nothing to start without Steam's answer, so the launch waits for it.
+        BOOL first = !installed.installed;
+        Progress(first ? @"Finding Brighter Shores on Steam…" : @"Checking for updates…", nil);
         // Steam slow to answer: the game starts as it is, and the check goes on behind it.
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(LaunchCheckBudget * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (!first) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(LaunchCheckBudget * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             if (self.done && builds.state == BuildsChecking) {
                 NSLog(@"[update] Steam is slow to answer; the game starts and the check goes on");
                 self.launched = YES;
@@ -348,6 +361,11 @@ static NSString *FailureText(NSError *error) {
         if (release && state == BuildsAvailable) [builds checkAndStage:self.client announce:NO];
         return;
     }
+    BOOL first = !builds.installed.installed;
+    if (!release && first) {
+        [self offerAgain:@"Couldn’t Download Brighter Shores" message:@"Steam didn't answer. Check that this device is online, then try again." detail:nil];
+        return;
+    }
     if (!release || state == BuildsUpToDate) {
         if (release) Progress([NSString stringWithFormat:@"Up to date: %@", builds.latestLabel], nil);
         [self onMain:^{ [self finish]; }];
@@ -361,25 +379,42 @@ static NSString *FailureText(NSError *error) {
         NSLog(@"[update] build %llu is in place", release.buildID);
         [builds refreshInstalledLabel];
         [self onMain:^{ builds.state = BuildsUpToDate; [builds changed]; }];
-        Progress([NSString stringWithFormat:@"Updated to %@", builds.latestLabel], @1);
+        Progress([NSString stringWithFormat:first ? @"Downloaded %@" : @"Updated to %@", builds.latestLabel], @1);
         [self onMain:^{ [self finish]; }];
         return;
     }
     NSLog(@"[update] build %llu not fetched: %@ %ld %@", release.buildID, error.domain, (long)error.code, error.localizedDescription);
     NSString *message = FailureText(error), *detail = builds.latestLabel;
+    [self offerAgain:first ? @"Couldn’t Download Brighter Shores" : @"Couldn’t Update" message:message detail:detail];
+}
+
+// Background: what went wrong, with another try, or the game as it is (none yet: the launcher says so).
+- (void)offerAgain:(NSString *)title message:(NSString *)message detail:(nullable NSString *)detail {
+    BOOL first = !PocketBuilds.shared.installed.installed;
     [self onMain:^{
-        [self ask:@"Couldn’t Update" message:message detail:detail action:@"Try Again" handler:^{
-            [self inBackground:^{ [self check]; }];
-        } cancelTitle:@"Play This Version"];
+        [self ask:title message:message detail:detail action:@"Try Again" handler:^{
+            // Out of the way: the loading screen behind it shows how far the download is.
+            [self.screen.presentingViewController dismissViewControllerAnimated:NO completion:nil];
+            self.screen = nil;
+            [self inBackground:^{
+                // The connection to Steam may be what failed, or have dropped since.
+                PocketSteamClient *client = self.online ? self.online() : nil;
+                if (client) self.client = client;
+                [self check];
+            }];
+        } cancelTitle:first ? @"Not Now" : @"Play This Version"];
     }];
 }
 @end
 
-void PocketGameUpdateBeforeLaunch(PocketSteamClient *client, UIViewController *presenter, dispatch_block_t done) {
+BOOL PocketGameOnDevice(void) { return PocketBuilds.shared.installed.installed; }
+
+void PocketGameUpdateBeforeLaunch(PocketSteamClient *client, PocketSteamClient *(^online)(void), UIViewController *presenter, dispatch_block_t done) {
     static PocketGameUpdate *running;
     if (running) return;
     running = [PocketGameUpdate new];
     running.client = client;
+    running.online = online;
     running.presenter = presenter;
     running.done = ^{
         running = nil;

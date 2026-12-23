@@ -1,0 +1,594 @@
+{
+ "imports": {
+  "per_lib": {
+   "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit": {
+    "elsewhere": [],
+    "missing": [
+     "_NSApp",
+     "_NSEventTrackingRunLoopMode",
+     "_OBJC_CLASS_$_NSWorkspace",
+     "_OBJC_CLASS_$_NSSharingServicePicker",
+     "_OBJC_CLASS_$_NSPasteboard",
+     "_OBJC_CLASS_$_NSScreen",
+     "_OBJC_CLASS_$_NSBitmapImageRep",
+     "_OBJC_CLASS_$_NSImage",
+     "_OBJC_CLASS_$_NSCursor",
+     "_OBJC_CLASS_$_NSApplication",
+     "_OBJC_CLASS_$_NSMenu",
+     "_OBJC_CLASS_$_NSMenuItem",
+     "_OBJC_CLASS_$_NSWindow",
+     "_OBJC_METACLASS_$_NSView",
+     "_OBJC_CLASS_$_NSView"
+    ],
+    "present": []
+   },
+   "/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox": {
+    "elsewhere": [],
+    "missing": [],
+    "present": [
+     "_AudioComponentFindNext",
+     "_AudioComponentInstanceDispose",
+     "_AudioComponentInstanceNew",
+     "_AudioOutputUnitStart",
+     "_AudioOutputUnitStop",
+     "_AudioUnitInitialize",
+     "_AudioUnitSetProperty"
+    ]
+   },
+   "/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon": {
+    "elsewhere": [],
+    "missing": [],
+    "present": []
+   },
+   "/System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa": {
+    "elsewhere": [],
+    "missing": [],
+    "present": []
+   },
+   "/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio": {
+    "elsewhere": [],
+    "missing": [],
+    "present": []
+   },
+   "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation": {
+    "elsewhere": [],
+    "missing": [],
+    "present": [
+     "_NSDefaultRunLoopMode",
+     "___CFConstantStringClassReference",
+     "_OBJC_CLASS_$_NSURL",
+     "_OBJC_CLASS_$_NSArray",
+     "_OBJC_CLASS_$_NSDictionary",
+     "_OBJC_CLASS_$_NSData",
+     "_OBJC_CLASS_$_NSTimer",
+     "_OBJC_CLASS_$_NSRunLoop"
+    ]
+   },
+   "/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics": {
+    "elsewhere": [],
+    "missing": [
+     "_CGDisplayCopyDisplayMode",
+     "_CGDisplayModeGetRefreshRate",
+     "_CGDisplayModeRelease",
+     "_CGDisplayScreenSize"
+    ],
+    "present": []
+   },
+   "/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo": {
+    "elsewhere": [],
+    "missing": [],
+    "present": []
+   },
+   "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation": {
+    "elsewhere": [],
+    "missing": [],
+    "present": [
+     "_NSLog",
+     "_NSSearchPathForDirectoriesInDomains",
+     "_OBJC_CLASS_$_NSProcessInfo",
+     "_OBJC_CLASS_$_NSString",
+     "_OBJC_CLASS_$_NSFileManager",
+     "_OBJC_CLASS_$_NSBundle",
+     "_OBJC_CLASS_$_NSThread",
+     "_OBJC_CLASS_$_NSBlockOperation"
+    ]
+   },
+   "/System/Library/Frameworks/GameKit.framework/Versions/A/GameKit": {
+    "elsewhere": [],
+    "missing": [],
+    "present": []
+   },
+   "/System/Library/Frameworks/Metal.framework/Versions/A/Metal": {
+    "elsewhere": [],
+    "missing": [],
+    "present": [
+     "_MTLCopyAllDevices",
+     "_MTLCreateSystemDefaultDevice",
+     "_OBJC_CLASS_$_MTLTextureDescriptor",
+     "_OBJC_CLASS_$_MTLRenderPassDescriptor",
+     "_OBJC_CLASS_$_MTLRenderPipelineDescriptor",
+     "_OBJC_CLASS_$_MTLDepthStencilDescriptor",
+     "_OBJC_CLASS_$_MTLVertexDescriptor",
+     "_OBJC_CLASS_$_MTLSamplerDescriptor"
+    ]
+   },
+   "/System/Library/Frameworks/Quartz.framework/Versions/A/Quartz": {
+    "elsewhere": [],
+    "missing": [],
+    "present": []
+   },
+   "/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore": {
+    "elsewhere": [],
+    "missing": [],
+    "present": [
+     "_OBJC_CLASS_$_CAMetalLayer"
+    ]
+   },
+   "/System/Library/Frameworks/Security.framework/Versions/A/Security": {
+    "elsewhere": [],
+    "missing": [],
+    "present": [
+     "_SecRandomCopyBytes"
+    ]
+   },
+   "/System/Library/Frameworks/StoreKit.framework/Versions/A/StoreKit": {
+    "elsewhere": [],
+    "missing": [],
+    "present": []
+   },
+   "/usr/lib/libSystem.B.dylib": {
+    "elsewhere": [],
+    "missing": [],
+    "present": [
+     "__NSConcreteStackBlock",
+     "__Unwind_Resume",
+     "___chkstk_darwin",
+     "___cxa_atexit",
+     "___error",
+     "___memcpy_chk",
+     "___memset_chk",
+     "___stack_chk_fail",
+     "___stack_chk_guard",
+     "___stderrp",
+     "___stdoutp",
+     "___strlcat_chk",
+     "___strlcpy_chk",
+     "___udivti3",
+     "_abort",
+     "_atoi",
+     "_bzero",
+     "_calloc",
+     "_close",
+     "_closedir",
+     "_confstr",
+     "_connect",
+     "_cos",
+     "_dispatch_data_create",
+     "_dispatch_release",
+     "_dispatch_semaphore_create",
+     "_dispatch_semaphore_signal",
+     "_dispatch_semaphore_wait",
+     "_dlclose",
+     "_dlerror",
+     "_dlopen",
+     "_dlsym",
+     "_exit",
+     "_exp",
+     "_fcntl",
+     "_fflush",
+     "_flock",
+     "_fmodf",
+     "_fprintf",
+     "_fputs",
+     "_free",
+     "_freeaddrinfo",
+     "_fsctl",
+     "_fstatfs",
+     "_fsync",
+     "_futimes",
+     "_getaddrinfo",
+     "_getenv",
+     "_gethostuuid",
+     "_getpid",
+     "_getsockopt",
+     "_gettimeofday",
+     "_localtime",
+     "_lseek",
+     "_malloc",
+     "_malloc_create_zone",
+     "_malloc_default_zone",
+     "_malloc_set_zone_name",
+     "_malloc_size",
+     "_malloc_zone_free",
+     "_malloc_zone_malloc",
+     "_malloc_zone_realloc",
+     "_memchr",
+     "_memcmp",
+     "_memcpy",
+     "_memmove",
+     "_memset",
+     "_memset_pattern16",
+     "_mkdir",
+     "_mmap",
+     "_munmap",
+     "_nanosleep",
+     "_open",
+     "_opendir",
+     "_poll",
+     "_posix_memalign",
+     "_printf",
+     "_pthread_create",
+     "_pthread_join",
+     "_pthread_mutex_destroy",
+     "_pthread_mutex_init",
+     "_pthread_mutex_lock",
+     "_pthread_mutex_trylock",
+     "_pthread_mutex_unlock",
+     "_pthread_mutexattr_destroy",
+     "_pthread_mutexattr_init",
+     "_pthread_mutexattr_settype",
+     "_pthread_setspecific",
+     "_random",
+     "_read",
+     "_realloc",
+     "_remove",
+     "_rename",
+     "_setsockopt",
+     "_socket",
+     "_srandomdev",
+     "_statfs",
+     "_strcmp",
+     "_strcspn",
+     "_strlen",
+     "_strncmp",
+     "_strrchr",
+     "_strspn",
+     "_sysconf",
+     "_sysctlbyname",
+     "_time",
+     "_utimes",
+     "_vsnprintf",
+     "_write",
+     "__NSConcreteGlobalBlock",
+     "_lstat",
+     "_readlink",
+     "_geteuid",
+     "_fchown",
+     "_rmdir",
+     "_unlink",
+     "_fchmod",
+     "_pwrite",
+     "_pread",
+     "_ftruncate",
+     "_fstat",
+     "_stat",
+     "_getcwd",
+     "_access",
+     "__tlv_bootstrap"
+    ]
+   },
+   "/usr/lib/libc++.1.dylib": {
+    "elsewhere": [],
+    "missing": [],
+    "present": [
+     "__ZNKSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE4findEcm",
+     "__ZNSt13exception_ptrC1ERKS_",
+     "__ZNSt13exception_ptrD1Ev",
+     "__ZNSt3__111this_thread9sleep_forERKNS_6chrono8durationIxNS_5ratioILl1ELl1000000000EEEEE",
+     "__ZNSt3__112__next_primeEm",
+     "__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE6assignEPKc",
+     "__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE7reserveEm",
+     "__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEE9push_backEc",
+     "__ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEaSEc",
+     "__ZNSt3__112future_errorC1ENS_10error_codeE",
+     "__ZNSt3__114__shared_countD2Ev",
+     "__ZNSt3__115__thread_structC1Ev",
+     "__ZNSt3__115__thread_structD1Ev",
+     "__ZNSt3__115future_categoryEv",
+     "__ZNSt3__117__assoc_sub_state10__sub_waitERNS_11unique_lockINS_5mutexEEE",
+     "__ZNSt3__118condition_variable10notify_allEv",
+     "__ZNSt3__118condition_variable10notify_oneEv",
+     "__ZNSt3__118condition_variable15__do_timed_waitERNS_11unique_lockINS_5mutexEEENS_6chrono10time_pointINS5_12system_clockENS5_8durationIxNS_5ratioILl1ELl1000000000EEEEEEE",
+     "__ZNSt3__118condition_variable4waitERNS_11unique_lockINS_5mutexEEE",
+     "__ZNSt3__118condition_variableD1Ev",
+     "__ZNSt3__119__thread_local_dataEv",
+     "__ZNSt3__120__throw_system_errorEiPKc",
+     "__ZNSt3__15mutex4lockEv",
+     "__ZNSt3__15mutex6unlockEv",
+     "__ZNSt3__15mutexD1Ev",
+     "__ZNSt3__16chrono12steady_clock3nowEv",
+     "__ZNSt3__16chrono12system_clock3nowEv",
+     "__ZNSt3__16thread6detachEv",
+     "__ZNSt3__16threadD1Ev",
+     "__ZSt17rethrow_exceptionSt13exception_ptr",
+     "__ZTVNSt3__117__assoc_sub_stateE",
+     "___gxx_personality_v0",
+     "___cxa_pure_virtual",
+     "__ZNSt3__117__assoc_sub_state9__executeEv"
+    ]
+   },
+   "/usr/lib/libobjc.A.dylib": {
+    "elsewhere": [],
+    "missing": [],
+    "present": [
+     "_objc_alloc",
+     "_objc_alloc_init",
+     "_objc_autorelease",
+     "_objc_autoreleasePoolPop",
+     "_objc_autoreleasePoolPush",
+     "_objc_enumerationMutation",
+     "_objc_msgSend",
+     "_objc_opt_class",
+     "_objc_release",
+     "_objc_retain",
+     "__objc_empty_cache",
+     "_OBJC_METACLASS_$_NSObject",
+     "_OBJC_CLASS_$_NSObject"
+    ]
+   },
+   "<weak-def-coalesce>": {
+    "elsewhere": [],
+    "missing": [],
+    "present": [
+     "__ZdaPv",
+     "__ZdlPv",
+     "__Znam",
+     "__Znwm"
+    ]
+   },
+   "@loader_path/libsteam_api.dylib": {
+    "elsewhere": [],
+    "missing": [
+     "_SteamAPI_GetHSteamUser",
+     "_SteamAPI_RegisterCallback",
+     "_SteamAPI_RunCallbacks",
+     "_SteamAPI_Shutdown",
+     "_SteamAPI_UnregisterCallback",
+     "_SteamInternal_ContextInit",
+     "_SteamInternal_FindOrCreateUserInterface",
+     "_SteamInternal_SteamAPI_Init"
+    ],
+    "present": []
+   }
+  },
+  "sdk": "/SDK",
+  "translation": {
+   "AppKit": {
+    "install_name": "@rpath/akAppKit.dylib",
+    "provider_tbds": [],
+    "real": null,
+    "real_tbd": null,
+    "symbols": [
+     [
+      "_NSApp",
+      "data",
+      null
+     ],
+     [
+      "_NSEventTrackingRunLoopMode",
+      "data",
+      null
+     ],
+     [
+      "_OBJC_CLASS_$_NSWorkspace",
+      "class",
+      null
+     ],
+     [
+      "_OBJC_CLASS_$_NSSharingServicePicker",
+      "class",
+      null
+     ],
+     [
+      "_OBJC_CLASS_$_NSPasteboard",
+      "class",
+      null
+     ],
+     [
+      "_OBJC_CLASS_$_NSScreen",
+      "class",
+      null
+     ],
+     [
+      "_OBJC_CLASS_$_NSBitmapImageRep",
+      "class",
+      null
+     ],
+     [
+      "_OBJC_CLASS_$_NSImage",
+      "class",
+      null
+     ],
+     [
+      "_OBJC_CLASS_$_NSCursor",
+      "class",
+      null
+     ],
+     [
+      "_OBJC_CLASS_$_NSApplication",
+      "class",
+      null
+     ],
+     [
+      "_OBJC_CLASS_$_NSMenu",
+      "class",
+      null
+     ],
+     [
+      "_OBJC_CLASS_$_NSMenuItem",
+      "class",
+      null
+     ],
+     [
+      "_OBJC_CLASS_$_NSWindow",
+      "class",
+      null
+     ],
+     [
+      "_OBJC_METACLASS_$_NSView",
+      "metaclass",
+      null
+     ],
+     [
+      "_OBJC_CLASS_$_NSView",
+      "class",
+      null
+     ]
+    ]
+   },
+   "AudioToolbox": {
+    "install_name": "@rpath/akAudioToolbox.dylib",
+    "provider_tbds": [],
+    "real": "/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox",
+    "real_tbd": "/SDK/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox.tbd",
+    "symbols": []
+   },
+   "Carbon": {
+    "install_name": "@rpath/akCarbon.dylib",
+    "provider_tbds": [],
+    "real": null,
+    "real_tbd": null,
+    "symbols": []
+   },
+   "Cocoa": {
+    "install_name": "@rpath/akCocoa.dylib",
+    "provider_tbds": [],
+    "real": null,
+    "real_tbd": null,
+    "symbols": []
+   },
+   "CoreAudio": {
+    "install_name": "@rpath/akCoreAudio.dylib",
+    "provider_tbds": [],
+    "real": "/System/Library/Frameworks/CoreAudio.framework/CoreAudio",
+    "real_tbd": "/SDK/System/Library/Frameworks/CoreAudio.framework/CoreAudio.tbd",
+    "symbols": []
+   },
+   "CoreGraphics": {
+    "install_name": "@rpath/akCoreGraphics.dylib",
+    "provider_tbds": [],
+    "real": "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics",
+    "real_tbd": "/SDK/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics.tbd",
+    "symbols": [
+     [
+      "_CGDisplayCopyDisplayMode",
+      "func",
+      null
+     ],
+     [
+      "_CGDisplayModeGetRefreshRate",
+      "func",
+      null
+     ],
+     [
+      "_CGDisplayModeRelease",
+      "func",
+      null
+     ],
+     [
+      "_CGDisplayScreenSize",
+      "func",
+      null
+     ]
+    ]
+   },
+   "Metal": {
+    "install_name": "@rpath/akMetal.dylib",
+    "provider_tbds": [],
+    "real": "/System/Library/Frameworks/Metal.framework/Metal",
+    "real_tbd": "/SDK/System/Library/Frameworks/Metal.framework/Metal.tbd",
+    "symbols": []
+   },
+   "Quartz": {
+    "install_name": "@rpath/akQuartz.dylib",
+    "provider_tbds": [],
+    "real": null,
+    "real_tbd": null,
+    "symbols": []
+   },
+   "Security": {
+    "install_name": "@rpath/akSecurity.dylib",
+    "provider_tbds": [],
+    "real": "/System/Library/Frameworks/Security.framework/Security",
+    "real_tbd": "/SDK/System/Library/Frameworks/Security.framework/Security.tbd",
+    "symbols": []
+   },
+   "libSystem.B.dylib": {
+    "install_name": "@rpath/aklibSystem.B.dylib",
+    "provider_tbds": [],
+    "real": "/usr/lib/libSystem.B.dylib",
+    "real_tbd": "/SDK/usr/lib/libm.tbd",
+    "symbols": []
+   },
+   "libsteam_api.dylib": {
+    "install_name": "@rpath/aklibsteam_api.dylib",
+    "provider_tbds": [],
+    "real": null,
+    "real_tbd": null,
+    "symbols": [
+     [
+      "_SteamAPI_GetHSteamUser",
+      "func",
+      null
+     ],
+     [
+      "_SteamAPI_RegisterCallback",
+      "func",
+      null
+     ],
+     [
+      "_SteamAPI_RunCallbacks",
+      "func",
+      null
+     ],
+     [
+      "_SteamAPI_Shutdown",
+      "func",
+      null
+     ],
+     [
+      "_SteamAPI_UnregisterCallback",
+      "func",
+      null
+     ],
+     [
+      "_SteamInternal_ContextInit",
+      "func",
+      null
+     ],
+     [
+      "_SteamInternal_FindOrCreateUserInterface",
+      "func",
+      null
+     ],
+     [
+      "_SteamInternal_SteamAPI_Init",
+      "func",
+      null
+     ]
+    ]
+   }
+  }
+ },
+ "libraries": {
+  "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit": "@rpath/akAppKit.dylib",
+  "/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox": "@rpath/akAudioToolbox.dylib",
+  "/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon": "@rpath/akCarbon.dylib",
+  "/System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa": "@rpath/akCocoa.dylib",
+  "/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio": "@rpath/akCoreAudio.dylib",
+  "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation": "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",
+  "/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics": "@rpath/akCoreGraphics.dylib",
+  "/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo": "/System/Library/Frameworks/CoreVideo.framework/CoreVideo",
+  "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation": "/System/Library/Frameworks/Foundation.framework/Foundation",
+  "/System/Library/Frameworks/GameKit.framework/Versions/A/GameKit": "/System/Library/Frameworks/GameKit.framework/GameKit",
+  "/System/Library/Frameworks/Metal.framework/Versions/A/Metal": "@rpath/akMetal.dylib",
+  "/System/Library/Frameworks/Quartz.framework/Versions/A/Quartz": "@rpath/akQuartz.dylib",
+  "/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore": "/System/Library/Frameworks/QuartzCore.framework/QuartzCore",
+  "/System/Library/Frameworks/Security.framework/Versions/A/Security": "@rpath/akSecurity.dylib",
+  "/System/Library/Frameworks/StoreKit.framework/Versions/A/StoreKit": "/System/Library/Frameworks/StoreKit.framework/StoreKit",
+  "/usr/lib/libSystem.B.dylib": "@rpath/aklibSystem.B.dylib",
+  "/usr/lib/libc++.1.dylib": "/usr/lib/libc++.1.dylib",
+  "/usr/lib/libobjc.A.dylib": "/usr/lib/libobjc.A.dylib",
+  "@loader_path/libsteam_api.dylib": "@rpath/aklibsteam_api.dylib"
+ }
+}
