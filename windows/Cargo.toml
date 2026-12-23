@@ -1,0 +1,16 @@
+# Brighter Pocket Companion for Windows (docs/windows.md): core is everything it does, built and
+# tested on any system; app is the window over it (Tauri).
+[workspace]
+resolver = "3"
+members = ["core", "app"]
+
+[workspace.package]
+# The release's, VERSION (core/src/lib.rs tests that they agree).
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/joenye/brighter-pocket"
+
+[profile.release]
+strip = true
+lto = "thin"

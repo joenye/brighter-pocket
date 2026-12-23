@@ -1,0 +1,348 @@
+//! The player's Apple Account: signing in, as Xcode does, through isideload. The password goes to
+//! Apple only (the SRP exchange never sends it, even there) and is not kept.
+//!
+//! Apple also asks every sign-in for "anisette" data naming the device it comes from. A PC makes
+//! none, so isideload gets it from an anisette server (ANISETTE_SERVER), which sees neither the
+//! account nor the password. docs/windows.md says what that means and when it stops working.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use futures::future::BoxFuture;
+use isideload::anisette::remote_v3::{ANISETTE_STATE_KEY, RemoteV3AnisetteProvider};
+use isideload::auth::apple_account::{AppleAccount, TwoFactorCallbackParams, TwoFactorCallbackResponse};
+use isideload::dev::certificates::DevelopmentCertificate;
+use isideload::dev::developer_session::DeveloperSession;
+use isideload::dev::teams::{DeveloperTeam, TeamsApi};
+use isideload::sideload::SideloaderBuilder;
+use isideload::sideload::builder::{ExtensionsBehavior, ExtensionsBehaviorSelection, MaxCertsBehavior};
+use isideload::sideload::sideloader::Sideloader;
+use isideload::util::callbacks::{ExtensionsBehaviorCallbackBox, MaxCertsCallbackBox};
+use isideload::util::storage::SideloadingStorage;
+use rootcause::prelude::*;
+use serde::{Deserialize, Serialize};
+
+pub const ANISETTE_SERVER: &str = isideload::anisette::remote_v3::DEFAULT_ANISETTE_V3_URL;
+
+/// Apple's sign-in server says it is busy (502, 503, 504) now and then, for a moment. One more try,
+/// no more: a password sent again and again can lock an Apple Account.
+const BUSY_TRIES: u32 = 2;
+const BUSY_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// What only the player can answer while the work goes on.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Question {
+    /// Apple's six-digit code. `choose`: the last way failed, so pick one (a text, or the
+    /// devices) before there is a code to type.
+    #[serde(rename_all = "camelCase")]
+    Code {
+        problem: Option<String>,
+        by_text: bool,
+        choose: bool,
+        numbers: Vec<Number>,
+    },
+    Team {
+        teams: Vec<Team>,
+    },
+    /// Apple allows no more certificates: which of these may go. Apps signed with one that goes
+    /// stop opening until they are signed again.
+    Certificates {
+        certificates: Vec<Certificate>,
+    },
+}
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Number {
+    pub id: u32,
+    pub ending: String,
+}
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Team {
+    pub id: String,
+    pub name: String,
+}
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Certificate {
+    pub serial: String,
+    pub name: String,
+    pub computer: String,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", content = "value", rename_all = "camelCase")]
+pub enum Answer {
+    Code(String),
+    /// Text the code to this number instead.
+    Text(u32),
+    /// Show the code on the account's devices instead.
+    Devices,
+    Resend,
+    Team(String),
+    Certificates(Vec<String>),
+    Cancel,
+}
+
+pub type Ask = Arc<dyn Fn(Question) -> BoxFuture<'static, Answer> + Send + Sync>;
+
+/// Said by a sign-in or install the player stopped (problem.rs shows nothing for it).
+pub const CANCELLED: &str = "cancelled by the player";
+
+pub struct Session {
+    pub(crate) sideloader: Sideloader<MaxCertsCallbackBox, ExtensionsBehaviorCallbackBox>,
+    pub(crate) team: DeveloperTeam,
+    pub email: String,
+    /// Apple has a certificate of this companion's: none of the player's is asked for.
+    has_certificate: Arc<AtomicBool>,
+}
+
+impl Session {
+    pub fn team_id(&self) -> &str {
+        &self.team.team_id
+    }
+    pub fn team_name(&self) -> String {
+        name_of(&self.team)
+    }
+    pub(crate) fn expects_certificate(&self, has: bool) {
+        self.has_certificate.store(has, Ordering::Relaxed);
+    }
+}
+
+pub(crate) fn storage() -> Box<dyn SideloadingStorage> {
+    #[cfg(windows)]
+    return Box::new(isideload::util::keyring_storage::KeyringStorage::new(crate::NAME.into()));
+    #[cfg(not(windows))]
+    return Box::new(memory::Shared);
+}
+
+/// Development builds elsewhere than Windows keep nothing on disk.
+#[cfg(not(windows))]
+mod memory {
+    use super::*;
+    use isideload::util::storage::InMemoryStorage;
+    use std::sync::LazyLock;
+
+    static KEPT: LazyLock<InMemoryStorage> = LazyLock::new(InMemoryStorage::new);
+    pub struct Shared;
+    impl SideloadingStorage for Shared {
+        fn store(&self, key: &str, value: &str) -> Result<(), Report> {
+            KEPT.store(key, value)
+        }
+        fn retrieve(&self, key: &str) -> Result<Option<String>, Report> {
+            KEPT.retrieve(key)
+        }
+        fn delete(&self, key: &str) -> Result<bool, Report> {
+            KEPT.delete(key)
+        }
+    }
+}
+
+/// Forgets the device identity Apple knows this PC by, so the next sign-in makes a new one: what
+/// helps when Apple refuses every sign-in from it.
+pub fn forget_device_identity() -> Result<(), Report> {
+    storage().delete(ANISETTE_STATE_KEY)?;
+    Ok(())
+}
+
+/// Whether Apple's sign-in server was busy, not the account refused (a wrong password is a 200).
+fn busy(report: &Report) -> bool {
+    let text = report.to_string();
+    ["502 Bad Gateway", "503 Service", "504 Gateway"].iter().any(|status| text.contains(status))
+}
+
+async fn log_in(email: &str, password: &str, server: &str, ask: &Ask) -> Result<AppleAccount, Report> {
+    let asked = Arc::new(AtomicBool::new(false));
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        let (codes, code_asked) = (ask.clone(), asked.clone());
+        let provider = RemoteV3AnisetteProvider::default_provider()?.set_storage(storage()).set_url(server);
+        let login = AppleAccount::builder(email)
+            .anisette_provider(provider)
+            .login(password, move |request: TwoFactorCallbackParams| {
+                let codes = codes.clone();
+                code_asked.store(true, Ordering::Relaxed);
+                async move { Ok(code_answer(codes(code_question(request)).await)) }
+            })
+            .await;
+        match login {
+            // Never after a code was asked for: another try would send another code.
+            Err(error) if tries < BUSY_TRIES && !asked.load(Ordering::Relaxed) && busy(&error) => {
+                tracing::info!("Apple's sign-in server is busy; trying once more");
+                tokio::time::sleep(BUSY_WAIT).await;
+            }
+            done => return done,
+        }
+    }
+}
+
+/// `team`: the one chosen last time, used again when the account still has it. `server`: the
+/// anisette server, ANISETTE_SERVER unless the player names another.
+pub async fn sign_in(email: &str, password: &str, team: Option<&str>, server: Option<&str>, ask: Ask) -> Result<Session, Report> {
+    let email = email.trim().to_lowercase();
+    let server = server.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(ANISETTE_SERVER);
+    if !server.starts_with("https://") {
+        bail!("the anisette server's address must start with https://");
+    }
+    let mut account = log_in(&email, password, server, &ask).await?;
+    let mut developer = DeveloperSession::from_account(&mut account).await?;
+    let teams = developer.list_teams().await?;
+    let team = choose_team(teams, team, &ask).await?;
+    let has_certificate = Arc::new(AtomicBool::new(false));
+    let has = has_certificate.clone();
+    let certificates: MaxCertsCallbackBox = Box::new(move |existing: Vec<DevelopmentCertificate>| {
+        let (ask, has) = (ask.clone(), has.load(Ordering::Relaxed));
+        Box::pin(async move { choose_certificate(&existing, has, &ask).await.map(Some) })
+    });
+    let sideloader = SideloaderBuilder::new(developer, email.clone())
+        .machine_name(crate::NAME.into())
+        .storage(storage())
+        .extensions_behavior(ExtensionsBehaviorSelection::Fixed(ExtensionsBehavior::ReuseMain))
+        .max_certs_behavior(MaxCertsBehavior::Prompt(certificates))
+        .build();
+    Ok(Session { sideloader, team, email, has_certificate })
+}
+
+fn code_question(request: TwoFactorCallbackParams) -> Question {
+    Question::Code {
+        problem: request.last_error,
+        by_text: request.sms,
+        choose: request.unknown,
+        numbers: request.numbers.into_iter().map(|n| Number { id: n.id, ending: n.last_two_digits }).collect(),
+    }
+}
+fn code_answer(answer: Answer) -> TwoFactorCallbackResponse {
+    match answer {
+        Answer::Code(code) => TwoFactorCallbackResponse::SubmitCode(code.chars().filter(char::is_ascii_digit).collect()),
+        Answer::Text(id) => TwoFactorCallbackResponse::SendSms(id),
+        Answer::Devices => TwoFactorCallbackResponse::SendToDevices,
+        Answer::Resend => TwoFactorCallbackResponse::ResendCode,
+        _ => TwoFactorCallbackResponse::Abort,
+    }
+}
+
+fn name_of(team: &DeveloperTeam) -> String {
+    team.name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| team.team_id.clone())
+}
+async fn choose_team(teams: Vec<DeveloperTeam>, last: Option<&str>, ask: &Ask) -> Result<DeveloperTeam, Report> {
+    if let Some(kept) = teams.iter().find(|t| Some(t.team_id.as_str()) == last) {
+        return Ok(kept.clone());
+    }
+    let chosen = match teams.as_slice() {
+        [] => bail!("this Apple Account has no developer team"),
+        [only] => return Ok(only.clone()),
+        several => {
+            let teams = several.iter().map(|t| Team { id: t.team_id.clone(), name: name_of(t) }).collect();
+            match ask(Question::Team { teams }).await {
+                Answer::Team(id) => id,
+                _ => bail!(CANCELLED),
+            }
+        }
+    };
+    teams.into_iter().find(|t| t.team_id == chosen).ok_or_else(|| report!("no team {chosen} in this Apple Account"))
+}
+
+/// Which certificate goes, when Apple allows no more. Never while ours is among them (`has`):
+/// Apple's list then only failed to come when the signing asked for it, and trying again finds it.
+async fn choose_certificate(existing: &[DevelopmentCertificate], has: bool, ask: &Ask) -> Result<Vec<String>, Report> {
+    if has {
+        bail!("Failed to list development certificates while signing");
+    }
+    let certificates = replaceable(existing);
+    if certificates.is_empty() {
+        bail!("no certificate of this account can be replaced");
+    }
+    match ask(Question::Certificates { certificates }).await {
+        Answer::Certificates(chosen) if !chosen.is_empty() => Ok(chosen),
+        _ => bail!(CANCELLED),
+    }
+}
+fn replaceable(existing: &[DevelopmentCertificate]) -> Vec<Certificate> {
+    existing
+        .iter()
+        .filter_map(|c| {
+            Some(Certificate {
+                serial: c.serial_number.clone()?,
+                name: c.name.clone().unwrap_or_else(|| "A certificate".into()),
+                computer: c.machine_name.clone().unwrap_or_default(),
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn team(id: &str) -> DeveloperTeam {
+        DeveloperTeam { name: Some(format!("Team {id}")), team_id: id.into(), r#type: None, status: None }
+    }
+    fn answers(answer: Answer) -> Ask {
+        Arc::new(move |_| {
+            let answer = answer.clone();
+            Box::pin(async move { answer })
+        })
+    }
+
+    #[tokio::test]
+    async fn the_team_is_asked_for_only_when_there_is_a_choice() {
+        let never: Ask = Arc::new(|_| panic!("asked"));
+        assert_eq!(choose_team(vec![team("A")], None, &never).await.unwrap().team_id, "A");
+        assert_eq!(choose_team(vec![team("A"), team("B")], Some("B"), &never).await.unwrap().team_id, "B");
+        assert!(choose_team(vec![], None, &never).await.is_err());
+        let both = || vec![team("A"), team("B")];
+        assert_eq!(choose_team(both(), Some("gone"), &answers(Answer::Team("B".into()))).await.unwrap().team_id, "B");
+        assert!(choose_team(both(), None, &answers(Answer::Cancel)).await.is_err());
+        assert!(choose_team(both(), None, &answers(Answer::Team("C".into()))).await.is_err());
+    }
+
+    #[test]
+    fn only_a_busy_server_is_tried_again() {
+        assert!(busy(
+            &report!("HTTP status server error (503 Service Temporarily Unavailable)").context("Failed to log in").into_dynamic()
+        ));
+        assert!(!busy(&report!("auth error -22406").into_dynamic()));
+    }
+
+    #[test]
+    fn a_code_is_its_digits_and_anything_unexpected_stops() {
+        assert!(matches!(code_answer(Answer::Code(" 123 456 ".into())), TwoFactorCallbackResponse::SubmitCode(c) if c == "123456"));
+        assert!(matches!(code_answer(Answer::Cancel), TwoFactorCallbackResponse::Abort));
+        assert!(matches!(code_answer(Answer::Team("A".into())), TwoFactorCallbackResponse::Abort));
+    }
+
+    #[tokio::test]
+    async fn no_certificate_goes_without_being_chosen() {
+        let certificate = |serial: Option<&str>| DevelopmentCertificate {
+            name: Some("iOS Development".into()),
+            certificate_id: None,
+            serial_number: serial.map(Into::into),
+            machine_id: None,
+            machine_name: None,
+            cert_content: None,
+            certificate_platform: None,
+            certificate_type: None,
+            status: None,
+            status_code: None,
+            expiration_date: None,
+        };
+        let (one, never): (_, Ask) = ([certificate(Some("1"))], Arc::new(|_| panic!("asked")));
+        let said = |result: Result<Vec<String>, Report>| crate::Problem::of(&result.unwrap_err());
+        assert_eq!(choose_certificate(&one, false, &answers(Answer::Certificates(vec!["1".into()]))).await.unwrap(), ["1"]);
+        assert!(said(choose_certificate(&one, false, &answers(Answer::Certificates(vec![]))).await).cancelled);
+        assert!(said(choose_certificate(&one, false, &answers(Answer::Cancel)).await).cancelled);
+        // Ours is there, or none can go: nothing to choose.
+        assert_eq!(said(choose_certificate(&one, true, &never).await).title, "Apple didn't answer");
+        assert_eq!(
+            said(choose_certificate(&[certificate(None)], false, &never).await).title,
+            "This account has no room for Pocket's certificate"
+        );
+    }
+
+    #[test]
+    fn answers_read_as_the_window_sends_them() {
+        let read = |json: &str| serde_json::from_str::<Answer>(json).unwrap();
+        assert_eq!(read(r#"{"kind":"code","value":"123456"}"#), Answer::Code("123456".into()));
+        assert_eq!(read(r#"{"kind":"text","value":2}"#), Answer::Text(2));
+        assert_eq!(read(r#"{"kind":"cancel"}"#), Answer::Cancel);
+    }
+}

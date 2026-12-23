@@ -41,6 +41,15 @@ mcl, MIT; oaknut, MIT; robin-map, MIT), built from source with Boost's headers (
 License 1.0) by `tools/setup_emulator.sh`, and the Rust crates listed in `emulator/Cargo.lock`
 under their own licences; none of them is in this repository.
 
+The companion for Windows (`windows/`) signs in to Apple, signs the app and installs it with
+**isideload** (MIT, github.com/nab138/isideload), its signer **apple-codesign-quick**
+(LGPL-2.1-or-later; the companion's whole source is here, so it can be built with another version)
+and **idevice** (MIT, github.com/jkcoxson/idevice); its window is **Tauri** (MIT or Apache-2.0).
+They and the crates in `windows/Cargo.lock` are under their own licences, which its installer
+carries (`tools/windows_licenses.py`); none of them is in this repository. **Slashplayed**'s
+companion for Windows was read for what goes wrong with Apple's sign-in and Developer Mode; no
+code was copied from it.
+
 Nothing from Brighter Shores is in this repository or in the app: each user's own copy of the
 game, installed through their own Steam account, is copied unchanged from their Mac to their
 device (`tools/fetch_client.py`, `pocket/profiles/brighter-shores/install.py`), or downloaded

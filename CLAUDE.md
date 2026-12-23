@@ -60,6 +60,8 @@ tools/setup_emulator.sh             # .toolchain/emulator/: dynarmic (arm64 back
 python3 tools/prepare.py             # build/platform: platform + patches + overlay
 (cd build/platform && tools/install.sh)   # build, sign and install on DEVICE (local.env), Local signing's container too
 .venv/bin/python tools/build_ios.py [--simulator] [--for-client]   # the unsigned .ipa, or the simulator's app
+tools/build_ios.py --companion windows --out windows/app/Pocket.ipa   # the app the companion for Windows carries (docs/windows.md)
+(cd windows && cargo test -p pocket-setup)   # what that companion does, tested on any system; windows/app is its window
 ```
 
 Builds share `build/`: wrap anything that runs prepare.py, build_ios.py, run_simulator.py or

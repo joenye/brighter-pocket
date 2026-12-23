@@ -1,0 +1,6 @@
+{
+  "identifier": "main",
+  "description": "The one window: this program's own commands, and the events they send. Links open through a command that knows them by name.",
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

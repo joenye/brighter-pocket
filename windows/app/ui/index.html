@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Brighter Pocket Companion</title>
+<link rel="stylesheet" href="style.css">
+<script src="main.js" defer></script>
+</head>
+<body>
+<nav aria-label="Setup">
+  <div class="brand"><img src="icon.png" alt="" width="40" height="40"><div><b>Brighter Pocket</b><span>Companion</span></div></div>
+  <ol id="steps"></ol>
+  <footer><span id="version"></span><button class="link" data-open="guide">Help</button><button class="link" data-open="releases">Latest version</button></footer>
+</nav>
+<main>
+  <div id="newer" class="card" role="status" hidden><div><b></b><p>Get it, then renew Pocket with it.</p></div><button data-open="releases">Download</button></div>
+  <div id="renewals" role="status"></div>
+
+  <section data-step="computer">
+    <h1>This PC</h1>
+    <p>Pocket installs over a cable, using Apple's own driver.</p>
+    <div class="card" data-when="driver"><span class="tick"></span><div><b>This PC can talk to iPhones and iPads</b></div></div>
+    <div class="card" data-when="no-driver"><span class="wait"></span><div>
+      <b>Install Apple Devices</b>
+      <p>It's Apple's free app from the Microsoft Store. Open it once after it installs. This page shows when it's ready.</p>
+      <button data-open="apple-devices">Get Apple Devices</button>
+    </div></div>
+    <div class="row"><button class="primary" data-next="driver">Continue</button></div>
+  </section>
+
+  <section data-step="device">
+    <h1>iPhone or iPad</h1>
+    <p>Connect it with a cable and unlock it.</p>
+    <div id="device-list"></div>
+    <div class="row"><button class="primary" data-next="device">Continue</button></div>
+  </section>
+
+  <section data-step="account">
+    <h1>Apple Account</h1>
+    <p>Apple only lets apps run that someone has signed. This signs Pocket for your own iPhone or iPad. A free account works, and it doesn't have to be the one on the phone.</p>
+    <form id="sign-in" data-when="signed-out" autocomplete="off">
+      <label>Email<input id="email" type="email" required autocomplete="off" spellcheck="false"></label>
+      <label>Password<input id="password" type="password" required autocomplete="off"></label>
+      <details><summary>Advanced</summary>
+        <label>Anisette server<input id="server" type="url" spellcheck="false"></label>
+        <p class="small">Supplies the device details Apple asks for at sign-in. It never sees your account or password.</p>
+        <button type="button" id="fresh">Start Fresh</button>
+        <p class="small">Forgets the device details Apple knows this PC by. Try it if Apple keeps refusing the sign-in.</p>
+      </details>
+      <div class="note"><b>Before you sign in</b>
+        <p>Brighter Pocket is unofficial. It signs in the way Xcode does, which Apple doesn't support for other apps and sometimes blocks. Your password goes only to Apple and isn't kept. If you'd rather not use your main account, <button type="button" class="link" data-open="apple-account">make a free one</button> just for this.</p></div>
+      <div class="row"><button type="button" class="stop" hidden>Cancel</button><button class="primary" id="sign-in-button">Sign In</button></div>
+    </form>
+    <div data-when="signed-in">
+      <div class="card"><span class="tick"></span><div><b id="who"></b><p id="team"></p></div><button id="sign-out">Sign Out</button></div>
+      <div class="row"><button class="primary" data-next="account">Continue</button></div>
+    </div>
+  </section>
+
+  <section data-step="install">
+    <h1 id="install-title">Install Pocket</h1>
+    <p id="install-text"></p>
+    <p id="another" class="warn" hidden></p>
+    <div id="progress" hidden><p id="progress-text" role="status"></p><progress max="1"></progress><p class="small">Keep it connected and unlocked.</p></div>
+    <div class="row"><button type="button" class="stop" hidden>Cancel</button><button class="primary" id="install">Install Pocket</button></div>
+  </section>
+
+  <section data-step="play">
+    <h1>Play</h1>
+    <div class="card"><span class="tick"></span><div><b id="installed-title"></b><p id="installed-text"></p></div></div>
+    <p>On your <span class="kind"></span>:</p>
+    <ol class="todo">
+      <li data-when="free"><b>Trust yourself.</b> Open <b>Settings &gt; General &gt; VPN &amp; Device Management</b>, tap your Apple Account and then <b>Trust</b>. Only needed the first time.</li>
+      <li data-when="developer-mode-off"><b>Turn on Developer Mode.</b> Open <b>Settings &gt; Privacy &amp; Security &gt; Developer Mode</b>, turn it on and let it restart, then tap <b>Turn On</b>. Not there? Tap Pocket once, restart, and look again.</li>
+      <li><b>Open Pocket and sign in to Steam</b> with the account that has Brighter Shores. The game downloads from Steam (about 1 GB, so use Wi-Fi) and starts by itself.</li>
+    </ol>
+    <p id="renew-text"></p>
+    <div class="row"><button id="again">Install on Another Device</button></div>
+  </section>
+</main>
+
+<dialog id="question"><form method="dialog"></form></dialog>
+<dialog id="problem"><form method="dialog">
+  <h2></h2><p></p>
+  <details><summary>Details</summary><pre></pre><button type="button" id="copy">Copy</button></details>
+  <div class="row"><button type="button" id="problem-step" hidden></button><button class="primary" value="ok">OK</button></div>
+</form></dialog>
+</body>
+</html>

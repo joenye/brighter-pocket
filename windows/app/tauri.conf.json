@@ -1,0 +1,24 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Brighter Pocket Companion",
+  "mainBinaryName": "Brighter Pocket Companion",
+  "identifier": "com.brighteratlas.pocket.companion",
+  "build": { "frontendDist": "ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      { "title": "Brighter Pocket Companion", "width": 900, "height": 640, "minWidth": 720, "minHeight": 540 }
+    ],
+    "security": {
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Brighter Atlas",
+    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "resources": ["licenses.txt"],
+    "windows": { "nsis": { "installMode": "currentUser" } }
+  }
+}
