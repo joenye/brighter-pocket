@@ -1,5 +1,5 @@
 # A Brighter Pocket Companion release on a v* tag, for macOS and Windows, both from this commit:
-# windows.yml builds the Windows installer (unsigned, no secrets); then tools/release/release.sh
+# windows.yml builds the Windows installer (unsigned, no secrets), around the app CI built from this commit if it did; then tools/release/release.sh
 # builds the Mac companion, signs it with the project's Developer ID, notarizes and staples it,
 # signs the disk image for Sparkle and writes the appcast. Both downloads get a build-provenance
 # attestation (anyone can check they were built here, from this tag: gh attestation verify
@@ -68,10 +68,15 @@ jobs:
     needs: check
     permissions:
       contents: read
+      actions: read  # the app CI built from this commit
     uses: ./.github/workflows/windows.yml
+    with:
+      reuse-app-of: ${{ github.sha }}
 
   release:
     needs: [check, windows]
+    # (said outright: a job skipped inside windows.yml, the app when CI's is used, would skip this one too)
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.windows.result == 'success' }}
     runs-on: macos-26
     environment: release
     timeout-minutes: 90

@@ -76,4 +76,5 @@ jobs:
   windows:
     permissions:
       contents: read
+      actions: read
     uses: ./.github/workflows/windows.yml

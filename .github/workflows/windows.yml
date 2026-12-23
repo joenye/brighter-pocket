@@ -2,10 +2,19 @@
 # ships it: the Pocket app it carries, built where Xcode is, then its tests and its installer.
 # It holds no secrets and signs nothing. Its artifact, `windows-companion`, is one file,
 # Brighter-Pocket-Companion-Setup.exe: the same name in every release.
+#
+# `reuse-app-of`: a commit whose app CI has built already, which a release gives as its own, so that it need
+# not wait for a Mac to build the same app again. Only CI's own run for a push to main counts, never a pull
+# request's (that is anyone's code), and with none to be had the app is built here.
 name: Windows companion
 
 on:
   workflow_call:
+    inputs:
+      reuse-app-of:
+        description: The commit whose app to take from CI's run on main, if it has one.
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -14,7 +23,39 @@ env:
   TAURI_CLI_VERSION: 2.13.1
 
 jobs:
+  # Whose app this is: a run of CI's, or none and it is built here.
+  find:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - name: Look for the app CI built from this commit
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ inputs.reuse-app-of }}
+        run: |
+          set -euo pipefail
+          run=""
+          if [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            api="repos/$GITHUB_REPOSITORY/actions"
+            # (a run that is still going, or whose Mac job had no machine, may have it already)
+            for id in $(gh api "$api/workflows/ci.yml/runs?head_sha=$COMMIT&event=push&branch=main" \
+                --jq ".workflow_runs[] | select(.head_repository.full_name == \"$GITHUB_REPOSITORY\") | .id"); do
+              has="$(gh api "$api/runs/$id/artifacts?name=windows-pocket-app" --jq '[.artifacts[] | select(.expired | not)] | length')"
+              if [[ "$has" != 0 ]]; then run="$id"; break; fi
+            done
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          if [[ -n "$run" ]]; then from="CI's, run $run"; else from="built here"; fi
+          echo "The app it carries: $from" | tee -a "$GITHUB_STEP_SUMMARY"
+
   app:
+    needs: find
+    if: needs.find.outputs.run == ''
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -32,9 +73,13 @@ jobs:
           retention-days: 7
 
   installer:
-    needs: app
+    needs: [find, app]
+    if: ${{ !cancelled() && needs.find.result == 'success' && (needs.app.result == 'success' || needs.find.outputs.run != '') }}
     runs-on: windows-latest
     timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read  # another run's artifact
     defaults:
       run:
         shell: bash
@@ -46,6 +91,8 @@ jobs:
         with:
           name: windows-pocket-app
           path: windows/app
+          run-id: ${{ needs.find.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: The companion's tests
         working-directory: windows
         run: cargo test --locked

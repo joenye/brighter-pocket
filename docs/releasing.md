@@ -10,8 +10,10 @@ simpler: no Pages site (the appcast is a release asset) and one download for eac
 On a `v*` tag, with no one to approve it (Joe, 2026-11-13: it runs by itself):
 
 1. The tag is checked against `VERSION` and CHANGELOG.md, then `.github/workflows/windows.yml`
-   builds the companion for Windows: the Pocket app it carries on macOS, then its tests, its
-   licences and its installer on Windows. That part holds no secrets and signs nothing: the
+   builds the companion for Windows: its tests, its licences and its installer, around the Pocket
+   app, which only a Mac can build. CI has built that app from this commit already, so the release
+   takes it from CI's run on main, and waits for one Mac of GitHub's instead of two; when CI's is not
+   there (it lasts 7 days), the release builds it. That part holds no secrets and signs nothing: the
    installer has no Windows certificate, which README.md and docs/windows.md say. CI runs the same
    file on every push. If it fails, nothing is released.
 2. `tools/release/release.sh` builds the Mac companion from the tag (`tools/make_companion.sh`),
@@ -22,7 +24,7 @@ On a `v*` tag, with no one to approve it (Joe, 2026-11-13: it runs by itself):
    `notes.md` and `SHA256SUMS`, to which the workflow adds the Windows installer's checksum.
 4. The workflow attests both downloads' build provenance (`actions/attest-build-provenance`): a
    signed statement, kept by GitHub, that these files were built by this workflow from this
-   commit.
+   commit. (The Pocket app inside the Windows installer may be from CI's run of the same commit.)
 5. It creates the GitHub release with the DMG, `Brighter-Pocket-Companion-Setup.exe`, `appcast.xml`
    and `SHA256SUMS`, all at once.
 
@@ -51,7 +53,7 @@ installed Mac companion reads `releases/latest/download/appcast.xml`, and the Wi
    something the app was not built for (`pocket/profiles/brighter-shores/imports.json`, docs/windows.md). And on
    Windows, in `windows/`, see that Apple still takes the companion's sign-in:
    `cargo test -p pocket-setup apple_refuses -- --ignored --nocapture`.
-5. Commit, then tag and push the tag: `git tag -s vx.y.z -m "Brighter Pocket Companion x.y.z"`,
+5. Commit, push, and let CI pass; then tag that commit and push the tag: `git tag -s vx.y.z -m "Brighter Pocket Companion x.y.z"`,
    `git push origin vx.y.z`.
 6. Nothing else: the run starts by itself. It checks the tag is `v` + `VERSION`, that the
    CHANGELOG section is dated, and that no release of that tag exists yet; to run again, delete
