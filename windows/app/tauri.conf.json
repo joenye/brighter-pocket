@@ -7,7 +7,7 @@
   "app": {
     "withGlobalTauri": true,
     "windows": [
-      { "title": "Brighter Pocket Companion", "width": 900, "height": 640, "minWidth": 720, "minHeight": 540 }
+      { "title": "Brighter Pocket Companion", "width": 900, "height": 640, "minWidth": 720, "minHeight": 540, "theme": "Dark", "backgroundColor": "#0d0f13" }
     ],
     "security": {
       "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src ipc: http://ipc.localhost"

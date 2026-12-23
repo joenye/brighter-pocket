@@ -1,5 +1,5 @@
-:root { color-scheme: light dark; --bg: #f6f6f8; --panel: #ffffff; --side: #ececf0; --text: #16181d; --dim: #5d626d; --line: #d9dae0; --accent: #0a62d0; --on-accent: #ffffff; --good: #1d8a3a; --warn: #a65300; }
-@media (prefers-color-scheme: dark) { :root { --bg: #17181b; --panel: #222327; --side: #1d1e22; --text: #e8ecf2; --dim: #a2a8b4; --line: #34363d; --accent: #5aa2ff; --on-accent: #0b1220; --good: #55c878; --warn: #ffb35c; } }
+/* brighteratlas.com/pocket's colours, always dark, as the app on the phone (pocket/launcher/Pocket/PocketTheme.h). */
+:root { color-scheme: dark; --bg: #0d0f13; --panel: #1a1e26; --side: #14171d; --text: #e8ecf2; --dim: #aeb6c4; --line: #2a303c; --accent: #f2c45e; --on-accent: #0d0f13; --good: #6fd08c; --warn: #e8b45a; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; height: 100vh; display: grid; grid-template-columns: 232px 1fr; background: var(--bg); color: var(--text); font: 15px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; user-select: none; }
@@ -52,6 +52,7 @@ progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .todo li { margin-bottom: 12px; }
 dialog { width: min(460px, 90vw); border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: inherit; padding: 22px; }
 dialog::backdrop { background: rgb(0 0 0 / .4); }
+#copy { margin-right: auto; }
 #question .choice { display: flex; gap: 10px; align-items: baseline; font-weight: 400; }
 #question .code { font-size: 24px; letter-spacing: .3em; text-align: center; }
 #question .others { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 12px; font-size: 14px; }

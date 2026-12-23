@@ -254,6 +254,7 @@ fn open(app: AppHandle, page: &str) {
         "apple-devices" => "https://apps.microsoft.com/detail/9NP83LWLPZ9K",
         "apple-account" => "https://account.apple.com",
         "guide" => "https://github.com/joenye/brighter-pocket/blob/main/docs/windows.md",
+        "discord" => "https://discord.gg/XQeGGaBexH",
         "releases" => "https://github.com/joenye/brighter-pocket/releases/latest",
         _ => return,
     };

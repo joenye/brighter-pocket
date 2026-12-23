@@ -124,6 +124,9 @@ async function watch() {
   setTimeout(watch, 2000);
 }
 
+// What a problem's details may quote and nobody else should see: an email, and the Windows user's name in a path.
+const withoutNames = (text) => text.replace(/[^\s@<>"'(),;:=]+@[^\s@<>"'(),;:=]+\.[a-z]+/gi, "(email)").replace(/([a-z]:[\\/]+Users[\\/]+)[^\\/"\n]+/gi, "$1(name)");
+
 function show(problem) {
   if (problem.signedOut) state.account = null;
   draw();
@@ -131,7 +134,7 @@ function show(problem) {
   const title = problem.title ?? "That didn't work", detail = problem.detail ?? String(problem);
   $("#problem h2").textContent = title;
   $("#problem p").textContent = problem.advice ?? "Try again.";
-  $("#problem pre").textContent = `${title}\nBrighter Pocket Companion ${state.version} for Windows\n${detail}`;
+  $("#problem pre").textContent = withoutNames(`${title}\nBrighter Pocket Companion ${state.version} for Windows\n${detail}`);
   $("#problem details").open = false;
   const other = STEPS.find(([id]) => id === problem.step && id !== state.step), button = $("#problem-step");
   button.hidden = !other;
@@ -223,7 +226,7 @@ $("#install").onclick = async () => {
 $("#again").onclick = () => { state.done = false; state.picked = null; go("device"); };
 for (const stop of $$(".stop")) stop.onclick = () => invoke("cancel");
 $("#copy").onclick = () => navigator.clipboard.writeText($("#problem pre").textContent).then(() => { $("#copy").textContent = "Copied"; });
-$("#problem").onclose = () => { $("#copy").textContent = "Copy"; };
+$("#problem").onclose = () => { $("#copy").textContent = "Copy Bug Report"; };
 for (const button of $$("[data-open]")) button.onclick = () => invoke("open", { page: button.dataset.open });
 for (const button of $$("[data-next]")) button.onclick = () => {
   if (state.step === "device") pick(device());
