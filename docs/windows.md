@@ -26,8 +26,8 @@ before anyone had set up a real iPhone or iPad with it from start to finish. If 
    first if you like.)
 2. Follow its steps: Apple's driver, your iPhone or iPad (tap **Trust**), your Apple Account (with
    the code Apple sends), then **Install Pocket**.
-3. On the phone: trust yourself in **Settings > General > VPN & Device Management** (free accounts,
-   the first time) and turn on **Developer Mode** in **Settings > Privacy & Security**.
+3. On the phone: trust your Apple Account in **Settings > General > VPN & Device Management** (free
+   accounts, the first time) and turn on **Developer Mode** in **Settings > Privacy & Security**.
 4. Open Pocket and sign in to Steam. The game downloads from Steam (about 1 GB) and starts.
 
 With a free Apple Account, come back once a week and choose **Renew Pocket**; miss one and nothing
@@ -77,9 +77,7 @@ Nothing in the companion can go round that.
 - On the phone: a copy of the signing key, which Pocket moves to its keychain the first time it
   opens. Until then it is a file in Pocket's own folder.
 
-It sends no usage counts. The app on the phone sends the ones
-[the README lists](../README.md#anonymous-usage-counts). When it opens, it asks GitHub which release
-is the newest, and sends nothing about you with that.
+When it opens, it asks GitHub which release is the newest, and sends nothing about you with that.
 
 ## Removing it
 
@@ -93,16 +91,17 @@ is the newest, and sends nothing about you with that.
 
 ## How it works
 
-`windows/core` does everything and is tested on any system; `windows/app` is the window (Tauri).
+`windows/core` does everything and is tested on any system; `windows/app` is the window (Tauri). The steps
+to do on the phone and what each known failure says come from `pocket/companion/words.json`, which the Mac's
+companion reads too.
 
 1. **The app** is part of the program: `windows/app/Pocket.ipa`, made on a Mac by
    `tools/build_ios.py --companion windows`. It holds nothing of the game. It differs from the
-   Mac's build in its Info.plist: Local signing, `PocketGameFromSteam` and
-   `PocketCompanionComputer` (patch 0048), and its own bundle identifier, so it never replaces an
-   app the Mac companion installed. Its compatibility libraries are made from
-   `windows/imports.json`, the names of the Apple and Steam functions the client imports: after a
-   game update that imports others, write it again with `--for-client --write-plan`
-   (`tests/run.sh` checks that it covers the client that is there).
+   Mac's build in its Info.plist (`PocketCompanionComputer` names the PC in its texts) and in its bundle
+   identifier, so it never replaces an app the Mac companion installed. As in the Mac's, its
+   compatibility libraries are made from `pocket/profiles/brighter-shores/imports.json`, the names of the
+   Apple and Steam functions the client imports: after a game update that imports others, write it again
+   with `--for-client --write-plan` (`tests/run.sh` checks that it covers the client that is there).
 2. **Signing** (`install.rs`): the device and app identifier registered with the player's account,
    a certificate and profile, the app signed and copied over the cable. The companion asks Apple
    for its own certificate first and stops if Apple doesn't answer, rather than have a second one

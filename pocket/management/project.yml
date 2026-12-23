@@ -1,0 +1,84 @@
+# Brighter Pocket Companion for the Mac: builds Pocket with the player's own team and installs it.
+# It began as Tolkara Management and is built by that one's tools (tools/package_management.sh,
+# which runs xcodegen on this file), so the targets keep its name. It carries the prepared tree
+# (tools/embed_management_source.sh) and builds that.
+name: TolkaraManagement
+options:
+  bundleIdPrefix: org.tolkara
+  deploymentTarget: { macOS: "14.0" }
+packages:
+  # Sparkle 2, for the app's own updates (App/Core/Updater.swift). Pinned exactly: not
+  # sandboxed, so no XPC services or entitlements to set up; hardened runtime.
+  Sparkle:
+    url: https://github.com/sparkle-project/Sparkle
+    exactVersion: 2.10.0
+settings:
+  base:
+    MARKETING_VERSION: ${TOLKARA_VERSION}
+    CURRENT_PROJECT_VERSION: 1
+    SWIFT_VERSION: "5.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    DEAD_CODE_STRIPPING: YES
+targets:
+  TolkaraManagement:
+    type: application
+    platform: macOS
+    sources:
+      - path: App
+      - path: Assets.xcassets
+      # What's New: this version's section of the release notes.
+      - path: CHANGELOG.md
+        buildPhase: resources
+      # What it says when a setup fails and what is left to do on the phone, as the one for Windows does.
+      - path: words.json
+        buildPhase: resources
+    dependencies:
+      - package: Sparkle
+    settings:
+      base:
+        PRODUCT_NAME: Brighter Pocket Companion
+        PRODUCT_MODULE_NAME: Tolkara_Management
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.joenye.brighter-pocket.companion
+        GENERATE_INFOPLIST_FILE: YES
+        # Sparkle's keys, merged with the generated ones; the public key from the build
+        # (tools/make_companion.sh), empty (updates off) otherwise.
+        INFOPLIST_FILE: Info.plist
+        POCKET_SPARKLE_PUBLIC_KEY: ""
+        INFOPLIST_KEY_CFBundleDisplayName: Brighter Pocket Companion
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
+        INFOPLIST_KEY_NSHumanReadableCopyright: "MIT License. Not affiliated with Apple, Valve or Fen Research."
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Runs Xcode's tools and the repository's scripts: not sandboxed.
+        ENABLE_APP_SANDBOX: NO
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+        COMBINE_HIDPI_IMAGES: YES
+    postBuildScripts:
+      - name: Embed Tolkara source
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          "$SRCROOT/../tools/embed_management_source.sh" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+  TolkaraManagementTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests]
+    dependencies:
+      - target: TolkaraManagement
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.joenye.brighter-pocket.companion.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Brighter Pocket Companion.app/Contents/MacOS/Brighter Pocket Companion"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGN_IDENTITY: "-"
+schemes:
+  TolkaraManagement:
+    build:
+      targets:
+        TolkaraManagement: all
+        TolkaraManagementTests: [test]
+    test:
+      targets: [TolkaraManagementTests]

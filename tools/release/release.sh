@@ -36,22 +36,13 @@ fi
 OUT=build/release
 DMG_NAME=Brighter-Pocket-Companion.dmg
 APP_NAME="Brighter Pocket Companion.app"
-REPO=https://github.com/joenye/brighter-pocket
-MIN_OS=14.0
 rm -rf "$OUT"; mkdir -p "$OUT"
 
 # --- Notes: this version's section of CHANGELOG.md ------------------------------------------
 # (in the form every reader of it takes: the companion, GitHub, brighteratlas.com's What's New)
-python3 tools/check_changelog.py CHANGELOG.md
-HEADING=$(grep -m1 -F "## [$VERSION]" CHANGELOG.md || true)
-[[ -n "$HEADING" ]] || { echo "error: CHANGELOG.md has no \"## [$VERSION]\" section" >&2; exit 1; }
-if [[ ! "$HEADING" =~ ^"## [$VERSION] - "[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
-    if [[ "$SIGNED" == yes ]]; then echo "error: '$HEADING' has no release date (YYYY-MM-DD)" >&2; exit 1; fi
-    echo "warning: '$HEADING' has no release date yet" >&2
-fi
-awk -v h="$HEADING" '$0 == h { on = 1; next } on && /^## \[/ { exit } on && /^\[[^]]+\]: / { next } on { print }' CHANGELOG.md \
-    | sed -e '/./,$!d' | sed -e ':a' -e '/^\n*$/{$d;N;ba' -e '}' > "$OUT/notes.md"
-[[ -s "$OUT/notes.md" ]] || { echo "error: the \"## [$VERSION]\" section of CHANGELOG.md is empty" >&2; exit 1; }
+python3 tools/check_changelog.py
+UNDATED=(); [[ "$SIGNED" == yes ]] || UNDATED=(--undated)
+python3 tools/release/notes.py "$VERSION" ${UNDATED[@]+"${UNDATED[@]}"} > "$OUT/notes.md"
 
 # --- Credentials, checked before an hour of building ----------------------------------------
 PUBLIC_KEY=$(grep -v '^#' tools/release/sparkle-public-key.txt 2>/dev/null | tr -d '[:space:]' || true)
@@ -145,77 +136,10 @@ if [[ "$SIGNED" == yes ]]; then
 fi
 
 # --- The appcast: this release, its notes as HTML ------------------------------------------
-# Only the Markdown CHANGELOG.md uses: ### headings, "- " bullets (continued on indented lines),
-# paragraphs, `code`, **bold** and [links](url). Text is escaped before markup goes in, which
-# also keeps "]]>" from ending the CDATA early.
-notes_html() {
-    perl -e '
-        use strict; use warnings;
-        sub esc { my $s = shift; $s =~ s/&/&amp;/g; $s =~ s/</&lt;/g; $s =~ s/>/&gt;/g; $s }
-        sub inline {
-            my @p = split /`/, shift, -1;
-            for my $i (0 .. $#p) {
-                if ($i % 2) { $p[$i] = "<code>" . esc($p[$i]) . "</code>"; next }
-                my $t = esc($p[$i]);
-                $t =~ s{\[([^\]]+)\]\(([^)\s]+)\)}{<a href="$2">$1</a>}g;
-                $t =~ s{\*\*(.+?)\*\*}{<strong>$1</strong>}g;
-                $p[$i] = $t;
-            }
-            join "", @p;
-        }
-        my (@out, @para, @items);
-        sub flush {
-            push @out, "<p>" . inline(join " ", @para) . "</p>" if @para;
-            push @out, "<ul>" . join("", map { "<li>" . inline($_) . "</li>" } @items) . "</ul>" if @items;
-            @para = (); @items = ();
-        }
-        while (my $line = <>) {
-            chomp $line;
-            if ($line =~ /^\s*$/) { flush(); next }
-            if ($line =~ /^(#{1,6})\s+(.*?)\s*$/) { flush(); my $n = length $1; push @out, "<h$n>" . inline($2) . "</h$n>"; next }
-            if ($line =~ /^-\s+(.*)$/) { push @out, "<p>" . inline(join " ", @para) . "</p>" if @para; @para = (); push @items, $1; next }
-            if (@items && $line =~ /^\s+(\S.*)$/) { $items[-1] .= " $1"; next }
-            flush() if @items;
-            (my $t = $line) =~ s/^\s+//;
-            push @para, $t;
-        }
-        flush();
-        print join("\n", @out), "\n";
-    ' "$1"
-}
-if [[ "$SIGNED" == yes ]]; then
-    SIGNATURE=" sparkle:edSignature=\"$ED_SIGNATURE\""
-    NOTE=""
-else
-    SIGNATURE=""
-    NOTE=$'\n      <!-- An unsigned trial build: no sparkle:edSignature, so Sparkle would refuse this item. -->'
-fi
-{
-    cat <<XML
-<?xml version="1.0" encoding="utf-8"?>
-<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" xmlns:dc="http://purl.org/dc/elements/1.1/">
-  <channel>
-    <title>Brighter Pocket Companion</title>
-    <link>$REPO</link>
-    <description>Brighter Pocket Companion's releases</description>
-    <language>en</language>
-    <item>
-      <title>Version $VERSION</title>
-      <pubDate>$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')</pubDate>
-      <sparkle:version>$BUILD</sparkle:version>
-      <sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>
-      <sparkle:minimumSystemVersion>$MIN_OS</sparkle:minimumSystemVersion>
-      <description><![CDATA[
-XML
-    notes_html "$OUT/notes.md"
-    cat <<XML
-      ]]></description>$NOTE
-      <enclosure url="$REPO/releases/download/v$VERSION/$DMG_NAME" length="$(stat -f %z "$OUT/$DMG_NAME")" type="application/octet-stream"$SIGNATURE/>
-    </item>
-  </channel>
-</rss>
-XML
-} > "$OUT/appcast.xml"
+SIGNATURE=(); [[ "$SIGNED" == no ]] || SIGNATURE=(--signature "$ED_SIGNATURE")
+python3 tools/release/appcast.py --version "$VERSION" --build "$BUILD" --notes "$OUT/notes.md" --dmg "$OUT/$DMG_NAME" \
+    --minimum-system "$(plutil -extract LSMinimumSystemVersion raw "$APP/Contents/Info.plist")" \
+    ${SIGNATURE[@]+"${SIGNATURE[@]}"} > "$OUT/appcast.xml"
 xmllint --noout "$OUT/appcast.xml"
 (cd "$OUT" && shasum -a 256 "$DMG_NAME" > SHA256SUMS)
 

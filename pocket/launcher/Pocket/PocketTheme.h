@@ -1,11 +1,13 @@
 // How Brighter Pocket's own screens look, in one place: brighteratlas.com/pocket's colours (its css/app.css and
-// css/pocket.css), always dark, as the game is (Info.plist's UIUserInterfaceStyle, pocket/patches/0049). Used by the
+// css/pocket.css), always dark, as the game is (Info.plist's UIUserInterfaceStyle, pocket/patches/0005). Used by the
 // launcher's screens and by the in-game settings (translation/AppKit), which are built apart: so inline.
 //
 // Lists: every row's text starts at the same place, whatever the row has. So no symbol before a row's text (a state's
 // symbol goes at the row's end), and the same margins in rows and headings on every screen.
 #pragma once
 #import <UIKit/UIKit.h>
+
+NS_ASSUME_NONNULL_BEGIN
 
 static inline UIColor *PocketColour(uint32_t rgb) {
     return [UIColor colorWithRed:((rgb >> 16) & 255) / 255.0 green:((rgb >> 8) & 255) / 255.0 blue:(rgb & 255) / 255.0 alpha:1];
@@ -31,7 +33,8 @@ static inline void PocketStyleList(UITableViewController *list) {
 }
 // (viewSafeAreaInsetsDidChange) A screen with a camera at one side only (the iPhone Duo's outer screen, its camera at a
 // corner) gives that side a safe-area inset all the way down, which left a band of the list empty: the list goes edge
-// to edge then, the navigation bar still clear of it. With insets on both sides (an iPhone's notch in landscape), the
+// to edge then, with the same margin at both sides (the system gives that side none, counting on the inset), the
+// navigation bar still clear of the camera. With insets on both sides (an iPhone's notch in landscape), the
 // list keeps to the safe area.
 static inline void PocketFitList(UITableViewController *list) {
     UIEdgeInsets safe = list.view.window.safeAreaInsets;
@@ -39,6 +42,12 @@ static inline void PocketFitList(UITableViewController *list) {
     if (list.tableView.insetsContentViewsToSafeArea == inside) return;
     list.tableView.insetsLayoutMarginsFromSafeArea = inside;
     list.tableView.insetsContentViewsToSafeArea = inside;
+    list.viewRespectsSystemMinimumLayoutMargins = inside;
+    if (!inside) {
+        NSDirectionalEdgeInsets least = list.systemMinimumLayoutMargins;
+        CGFloat side = MAX(16, MAX(least.leading, least.trailing));   // (they can still be none before the sheet is up)
+        list.tableView.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(0, side, 0, side);
+    }
     [list.tableView reloadData];
 }
 // A row, before its content: its colours, and its margins those of the list's headings.
@@ -66,6 +75,21 @@ static inline void PocketStyleAlert(UIAlertController *alert) {
     alert.view.tintColor = PocketGold();
     if (@available(iOS 26, *)) alert.preferredAction = nil;
 }
+// What to present over: the last thing presented over controller, or controller itself...
+static inline UIViewController *_Nullable PocketTopOf(UIViewController *_Nullable controller) {
+    while (controller.presentedViewController && !controller.presentedViewController.isBeingDismissed) controller = controller.presentedViewController;
+    return controller;
+}
+// ...and in the key window, whichever screen that is (the game's, or the launcher's). Main thread.
+static inline UIViewController *_Nullable PocketTopController(void) {
+    UIWindow *key = nil;
+    for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow *window in ((UIWindowScene *)scene).windows)
+            if (window.isKeyWindow || (!key && window.rootViewController)) key = window;
+    }
+    return PocketTopOf(key.rootViewController);
+}
 // A button on a page: the way on (gold, as a bar's), or another choice.
 static inline UIButton *PocketButton(NSString *title, BOOL main, void (^tapped)(UIButton *button)) {
     UIButtonConfiguration *look = [UIButtonConfiguration filledButtonConfiguration];
@@ -81,3 +105,5 @@ static inline UIButton *PocketButton(NSString *title, BOOL main, void (^tapped)(
     };
     return [UIButton buttonWithConfiguration:look primaryAction:[UIAction actionWithHandler:^(UIAction *action) { tapped((UIButton *)action.sender); }]];
 }
+
+NS_ASSUME_NONNULL_END

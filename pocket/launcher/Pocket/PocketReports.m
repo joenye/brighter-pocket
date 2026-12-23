@@ -4,7 +4,9 @@
 #import "PocketCompanion.h"
 #import "PocketGameUpdates.h"
 #import "PocketLoadingView.h"
-#import "PocketSteamLaunch.h"
+#import "../../translation/AppKit/PocketChoices.h"
+#import "PocketSteamLogin.h"
+#import "PocketSteamSession.h"
 #import "PocketTheme.h"
 #include <os/proc.h>
 #include <sys/sysctl.h>
@@ -118,11 +120,10 @@ static NSString *Report(NSString *shown) {
         fact(@"This session", [@"since " stringByAppendingString:[date stringFromDate:started]]);
         fact(@"Last session", endedBadly ? @"closed unexpectedly" : @"ended as it should");
     }
-    // The player's choices (translation/AppKit/PocketSettings.m), and nothing else of the defaults.
+    // The player's choices, and nothing else of the defaults.
     [report appendString:@"\nSettings\n"];
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    for (NSString *key in @[@"PocketPerformanceOverlay", @"PocketFrameRate", @"PocketResolution", @"PocketOrientation", @"PocketSafeArea", @"PocketButtonsHidden",
-                            @"PocketButtonsCorner", @"PocketButtonsVertical", @"AKTouchTrackpadEnabled", @"AKTouchTrackpadSpeed", @"AKTouchPinchScrolls", PocketSteamBranchKey])
+    for (NSString *key in PocketChoiceKeys())
         if ([defaults objectForKey:key]) [report appendFormat:@"  %@ = %@\n", key, [defaults objectForKey:key]];
     if (shown.length) [report appendFormat:@"\nWhat the player was told\n%@", shown];
     void (^log)(NSString *, NSString *) = ^(NSString *title, NSString *path) {
@@ -147,8 +148,7 @@ void PocketShareReport(UIViewController *presenter, UIView *source) {
         NSError *error = nil;
         BOOL made = [Report(shown) writeToURL:file atomically:YES encoding:NSUTF8StringEncoding error:&error];
         dispatch_async(dispatch_get_main_queue(), ^{
-            UIViewController *top = presenter;
-            while (top.presentedViewController && !top.presentedViewController.isBeingDismissed) top = top.presentedViewController;
+            UIViewController *top = PocketTopOf(presenter);
             if (!made) {
                 NSLog(@"[app] the report could not be written: %@", error);
                 UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Couldn't Make the Bug Report"
@@ -169,6 +169,13 @@ void PocketShareReport(UIViewController *presenter, UIView *source) {
     });
 }
 
+UIButton *PocketShareReportButton(void) {
+    return PocketButton(@"Share Bug Report", NO, ^(UIButton *button) {
+        UIViewController *top = PocketTopController();
+        if (top) PocketShareReport(top, button);
+    });
+}
+
 void PocketReportsAskAboutLastTime(PocketLoadingView *screen, dispatch_block_t then) {
     static BOOL asked;
     if (!endedBadly || asked) { then(); return; }
@@ -178,8 +185,5 @@ void PocketReportsAskAboutLastTime(PocketLoadingView *screen, dispatch_block_t t
               message:@"Sorry about that. Share a bug report to help us fix it. It leaves out your Steam name, password and sign-in."
               buttons:@[
         PocketButton(@"Play", YES, ^(__unused UIButton *button) { [weakScreen hideMessage]; then(); }),
-        PocketButton(@"Share Bug Report", NO, ^(UIButton *button) {
-            UIViewController *top = PocketTopController();
-            if (top) PocketShareReport(top, button);
-        })]];
+        PocketShareReportButton()]];
 }

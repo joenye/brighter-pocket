@@ -51,14 +51,14 @@ int main(void) { @autoreleasepool {
 
     // The launcher's words never reach the player as they are.
     NSString *title = nil, *text = nil;
-    text = PocketPlainFailure(@"Pocket needs setting up again. Open Brighter Pocket Companion on your PC and choose Renew Pocket.", @"PC", @"Renew Pocket", &title);
+    text = PocketPlainFailure(@"Pocket needs setting up again. Open Brighter Pocket Companion on your PC and choose Renew Pocket.", @"PC", &title);
     CHECK([title isEqualToString:@"Pocket needs setting up again"] && [text hasPrefix:@"Open Brighter Pocket Companion"]);
     text = PocketPlainFailure(@"Page Container Needed. Brighter Shores could not be signed on this device: the developer identity on this device has expired: install Pocket again from Brighter Pocket Companion with the device connected.",
-                              @"Mac", @"Install Pocket", &title);
-    CHECK([title isEqualToString:@"Pocket needs setting up again"] && [text containsString:@"your Mac"] && [text containsString:@"choose Install Pocket"]);
+                              @"Mac", &title);
+    CHECK([title isEqualToString:@"Pocket needs setting up again"] && [text containsString:@"your Mac"] && [text containsString:@"choose Renew Pocket"]);
     for (NSString *status in @[@"Native startup stopped. See runtime log.", @"Local signing could not start: no page container\nClose and reopen", @"Execution Mode Unavailable. x",
                                @"Cannot open native runtime log.", @"Steam Cloud sync failed (x:3).", @"JIT Not Enabled. x", @""]) {
-        text = PocketPlainFailure(status, @"Mac", @"Install Pocket", &title);
+        text = PocketPlainFailure(status, @"Mac", &title);
         CHECK(title.length && text.length && ![text containsString:@"runtime"] && ![text containsString:@"container"] && ![text containsString:@"Mode"] && [text hasSuffix:@"."]);
     }
     puts(failures ? "reports: FAILED" : "reports: all checks passed");

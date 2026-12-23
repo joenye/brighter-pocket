@@ -24,10 +24,7 @@ if [ "$(uname -s)/$(uname -m)" != "Darwin/arm64" ]; then
     echo "tools/setup_emulator.sh builds for an Apple silicon Mac (macOS on arm64)" >&2
     exit 1
 fi
-developer=$(sed -n 's/^DEVELOPER_DIR=//p' local.env 2>/dev/null | tail -n 1)
-if [ -n "$developer" ]; then
-    export DEVELOPER_DIR="$developer"
-fi
+DEVELOPER_DIR=$(python3 tools/common.py DEVELOPER_DIR); [ -n "$DEVELOPER_DIR" ] && export DEVELOPER_DIR || unset DEVELOPER_DIR
 
 if [ ! -f "$E/boost/boost/icl/interval_set.hpp" ]; then
     echo "downloading Boost $BOOST_VERSION's headers"

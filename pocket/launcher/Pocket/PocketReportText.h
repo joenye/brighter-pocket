@@ -16,7 +16,7 @@ FOUNDATION_EXPORT BOOL PocketReportEndedBadly(NSString *_Nullable state, BOOL sa
 FOUNDATION_EXPORT NSString *_Nullable PocketReportLog(NSString *path, NSUInteger start, NSUInteger end);
 
 // A start that ended, for the player: a title and what to do. status: the launcher's own words, which speak to a
-// developer (they go to the report). computer, install: what set Pocket up, and the button there.
-FOUNDATION_EXPORT NSString *PocketPlainFailure(NSString *status, NSString *computer, NSString *install, NSString *_Nonnull *_Nonnull title);
+// developer (they go to the report). computer: what set Pocket up.
+FOUNDATION_EXPORT NSString *PocketPlainFailure(NSString *status, NSString *computer, NSString *_Nonnull *_Nonnull title);
 
 NS_ASSUME_NONNULL_END

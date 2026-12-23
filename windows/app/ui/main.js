@@ -18,12 +18,12 @@ const ready = (d) => Boolean(d && d.supported && d.trust === "trusted" && d.enou
 const current = () => Boolean(state.done && state.installed[state.udid] && !state.installed[state.udid].renewalDue);
 const finished = { computer: () => state.driver === true, device: () => ready(device()), account: () => Boolean(state.account), install: current, play: () => false };
 // A step opens once every one before it is finished; Play, once Pocket is installed.
-const before = (step) => STEPS.slice(0, STEPS.findIndex(([id]) => id === step)).map(([id]) => id);
-const open = (step) => before(step).every((id) => finished[id]());
+const stepsBefore = (step) => STEPS.slice(0, STEPS.findIndex(([id]) => id === step)).map(([id]) => id);
+const canOpen = (step) => stepsBefore(step).every((id) => finished[id]());
 // The first step before the open one that no longer holds. A device that is only unplugged is waited for where the
 // player is, and Play needs none of them while Pocket is current.
 const lost = () => state.step === "play" && current() ? undefined
-  : before(state.step).find((id) => !finished[id]() && !(id === "device" && state.picked && !device()) && !(id === "computer" && state.away < 2));
+  : stepsBefore(state.step).find((id) => !finished[id]() && !(id === "device" && state.picked && !device()) && !(id === "computer" && state.away < 2));
 const day = (seconds) => new Date(seconds * 1000).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
 
 function element(tag, properties = {}, ...children) {
@@ -41,7 +41,7 @@ function go(step) {
 
 function draw() {
   $("#steps").replaceChildren(...STEPS.map(([id, name], index) => {
-    const button = element("button", { disabled: state.busy || (!open(id) && id !== state.step), onclick: () => go(id) },
+    const button = element("button", { disabled: state.busy || (!canOpen(id) && id !== state.step), onclick: () => go(id) },
       element("span", { className: "dot", textContent: finished[id]() ? "\u2713" : index + 1 }), name);
     if (id === state.step) button.setAttribute("aria-current", "step");
     return element("li", { className: finished[id]() ? "done" : "" }, button);
@@ -53,7 +53,7 @@ function draw() {
   const another = Boolean(before && state.account?.bundleId && before.bundleId !== state.account.bundleId), renews = before && !another;
   const when = {
     driver: state.driver === true, "no-driver": state.driver === false, "signed-in": Boolean(state.account), "signed-out": !state.account,
-    "developer-mode-off": now?.developerMode === false, free: Boolean(before?.free),
+    developerModeOff: now?.developerMode === false, free: Boolean(before?.free),
   };
   for (const part of $$("[data-when]")) part.hidden = !when[part.dataset.when];
   for (const button of $$("[data-next]")) button.disabled = !{ driver: state.driver, device: ready(now), account: state.account }[button.dataset.next];
@@ -285,11 +285,19 @@ addEventListener("keydown", (event) => { if (event.key === "F5" || (event.ctrlKe
 addEventListener("focus", () => { if (state.version && Date.now() - state.looked > 10_000) look(Date.now() - state.askedApple > 30 * MINUTE); });
 addEventListener("contextmenu", (event) => { if (!event.target.closest("input, pre")) event.preventDefault(); });
 
+// What is left to do on the phone, as both companions say it; bold is between two pairs of asterisks.
+function phoneStep({ when, text }) {
+  const step = element("li", {}, ...text.split("**").map((part, i) => i % 2 ? element("b", { textContent: part }) : part));
+  if (when) step.dataset.when = when;
+  return step;
+}
+
 invoke("start").then((start) => {
   Object.assign(state, { version: start.version, installed: start.installed });
   $("#version").textContent = `Version ${start.version}`;
   $("#email").value = start.email ?? "";
   $("#server").value = start.server;
+  $(".todo").replaceChildren(...start.onThePhone.map(phoneStep));
   draw();
   watch();
   look(false);

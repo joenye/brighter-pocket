@@ -9,10 +9,8 @@
 // there, as Tolkara's startup activity is (launcher/App/StartupActivity.m).
 #import "PocketLoadingView.h"
 #import "PocketCompanion.h"
-#import "PocketAnalytics.h"
 #import "PocketGameUpdates.h"
 #import "PocketReports.h"
-#import "PocketSteamLaunch.h"
 #import "PocketReportText.h"
 #import "PocketTheme.h"
 #import <QuartzCore/QuartzCore.h>
@@ -23,28 +21,6 @@ static NSString *const LogLinesKey = @"PocketLoadingLogLines";   // lines up to 
 static const NSInteger DefaultLogLines = 1150;
 static const double ProgressCap = 0.97;
 static const char WindowMarker[] = "window 'Brighter Shores' on screen";
-
-// When Apple's signature for this build runs out: embedded.mobileprovision's ExpirationDate
-// (the plist inside its signed envelope), or nil without one (the simulator, an unsigned build).
-NSDate *PocketSignatureExpiry(void) {
-    static NSDate *expiry;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        NSURL *url = [NSBundle.mainBundle URLForResource:@"embedded" withExtension:@"mobileprovision"];
-        NSData *data = url ? [NSData dataWithContentsOfURL:url] : nil;
-        if (!data.length) return;
-        NSRange start = [data rangeOfData:[@"<?xml" dataUsingEncoding:NSASCIIStringEncoding] options:0 range:NSMakeRange(0, data.length)];
-        if (start.location == NSNotFound) return;
-        NSRange end = [data rangeOfData:[@"</plist>" dataUsingEncoding:NSASCIIStringEncoding] options:0
-                                  range:NSMakeRange(start.location, data.length - start.location)];
-        if (end.location == NSNotFound) return;
-        NSData *plist = [data subdataWithRange:NSMakeRange(start.location, NSMaxRange(end) - start.location)];
-        NSDictionary *profile = [NSPropertyListSerialization propertyListWithData:plist options:0 format:NULL error:NULL];
-        NSDate *date = [profile isKindOfClass:NSDictionary.class] ? profile[@"ExpirationDate"] : nil;
-        if ([date isKindOfClass:NSDate.class]) expiry = date;
-    });
-    return expiry;
-}
 
 // A view whose sublayers take its bounds (the step's and the percentage's text layers).
 @interface PocketLayerHost : UIView
@@ -81,7 +57,7 @@ NSDate *PocketSignatureExpiry(void) {
 // one it does not know.
 static NSString *PlainStep(NSString *status) {
     NSString *line = [status componentsSeparatedByString:@"\n"].firstObject ?: @"";
-    for (NSString *plain in @[@"Signing in", @"Checking", @"Waiting for", @"Getting your", @"Reconnecting"])
+    for (NSString *plain in @[@"Signing in", @"Checking", @"Waiting for", @"Reconnecting"])
         if ([line hasPrefix:plain]) return line;
     if ([status containsString:@"execution memory"]) return @"Getting the game's memory ready… This can take a few minutes.";
     if ([line hasPrefix:@"Synchronizing Steam Cloud"]) return @"Syncing your saves with Steam Cloud…";
@@ -174,21 +150,18 @@ static CATextLayer *TextLayer(UIFont *font) {
     [_stack setCustomSpacing:24 afterView:title];
 
     // Two days or less before Apple's signature runs out: when, and what to do, before it stops opening.
-    NSDate *expiry = PocketSignatureExpiry();
-    if (expiry && expiry.timeIntervalSinceNow < 2 * 86400) {
+    if (PocketSignatureEndsSoon()) {
         UILabel *renew = [UILabel new];
         renew.numberOfLines = 0;
         renew.textAlignment = NSTextAlignmentCenter;
         renew.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
         renew.textColor = PocketWarn();
-        NSString *date = [NSDateFormatter localizedStringFromDate:expiry dateStyle:NSDateFormatterFullStyle timeStyle:NSDateFormatterNoStyle];
+        NSString *date = [NSDateFormatter localizedStringFromDate:PocketSignatureExpiry() dateStyle:NSDateFormatterFullStyle timeStyle:NSDateFormatterNoStyle];
         renew.text = [NSString stringWithFormat:@"Pocket stops opening on %@. Connect to your %@ and click Renew Pocket in Brighter Pocket Companion.",
                                                 date, PocketCompanionComputer()];
         [_stack addArrangedSubview:renew];
         [_stack setCustomSpacing:20 afterView:renew];
         [renew.widthAnchor constraintEqualToAnchor:_stack.widthAnchor].active = YES;
-        // Counted (PocketAnalytics.h): how close to the end players see it, in whole days left.
-        PocketAnalyticsEvent(@"app-renew-warning", @{@"days": @(MAX(0, (NSInteger)floor(expiry.timeIntervalSinceNow / 86400)))});
     }
 
     // What is happening, then the bar and its percentage: layers, which the background queue
@@ -519,14 +492,11 @@ static CATextLayer *TextLayer(UIFont *font) {
         _message.hidden = YES;
     } else {
         NSString *title = nil;
-        NSString *plain = PocketPlainFailure(text, PocketCompanionComputer(), PocketCompanionInstallName(), &title);
+        NSString *plain = PocketPlainFailure(text, PocketCompanionComputer(), &title);
         // (one guest start a process: another try is another opening)
         [self showTitle:title message:plain buttons:@[
             PocketButton(@"Close Pocket", YES, ^(__unused UIButton *button) { PocketReportsClosing(); exit(0); }),
-            PocketButton(@"Share Bug Report", NO, ^(UIButton *button) {
-                UIViewController *top = PocketTopController();
-                if (top) PocketShareReport(top, button);
-            })]];
+            PocketShareReportButton()]];
         // The launcher's own words are for the report.
         NSLog(@"[app] the start stopped: %@", text);
         PocketReportsNote([NSString stringWithFormat:@"%@. %@", title, plain]);

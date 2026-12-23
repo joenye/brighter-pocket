@@ -1,14 +1,12 @@
 #!/bin/bash
-# Build Brighter Pocket Companion, the Mac app that sets everything up (README.md, "Set up").
+# Build Brighter Pocket Companion, the Mac app that sets everything up (README.md, "From macOS").
 #
-# usage: tools/make_companion.sh [--dmg]
+# usage: tools/make_companion.sh
 #
-# It is Tolkara Management (platform/management) built from the prepared tree, so it carries
-# Brighter Pocket's source (Tolkara with the layer's patches and files, build/companion/platform)
-# and builds that on the user's Mac with their own team; pocket/patches/0020, 0021, 0023 and
-# 0034 make it Brighter Pocket's (Local signing by default, its own updates). Writes
-# build/Brighter Pocket Companion.app and, with --dmg, a disk image to try,
-# build/Brighter Pocket Companion.dmg (a release's is tools/release/release.sh's). Needs Xcode
+# The app (pocket/management) is built from the prepared tree, build/companion/platform, and carries
+# that tree's source (Tolkara with the layer's patches and files; pocket/patches/0020): it builds
+# Brighter Pocket from it on the user's Mac with their own team. Writes
+# build/Brighter Pocket Companion.app (tools/release/release.sh puts it in a disk image). Needs Xcode
 # (DEVELOPER_DIR in local.env when xcode-select names another) and XcodeGen (brew install
 # xcodegen); the first build fetches Sparkle, pinned, through Swift Package Manager.
 #
@@ -23,18 +21,14 @@
 # Settings > Privacy & Security.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-DMG=
-case "${1:-}" in --dmg) DMG=1 ;; "") ;; *) echo "usage: tools/make_companion.sh [--dmg]"; exit 2 ;; esac
 NAME="Brighter Pocket Companion"
 TREE=build/companion/platform
-setting() { python3 -c "import sys; sys.path.insert(0, 'tools'); import common; print(common.setting('$1') or '')"; }
-DEVELOPER_DIR=${DEVELOPER_DIR:-$(setting DEVELOPER_DIR)}
+DEVELOPER_DIR=${DEVELOPER_DIR:-$(python3 tools/common.py DEVELOPER_DIR)}
 export DEVELOPER_DIR=${DEVELOPER_DIR:-$(xcode-select -p)}
 command -v xcodegen > /dev/null || { echo "XcodeGen is needed: brew install xcodegen"; exit 1; }
 export TOLKARA_VERSION=${TOLKARA_VERSION:-$(tr -d '[:space:]' < VERSION)}
 # (the app it builds says its version too, pocket/layer.env TOLKARA_APP_VERSION: the same, or no build)
-APP_VERSION=$(setting TOLKARA_APP_VERSION)
-[ "$APP_VERSION" = "$(tr -d '[:space:]' < VERSION)" ] || { echo "pocket/layer.env TOLKARA_APP_VERSION is '$APP_VERSION' but VERSION is '$(tr -d '[:space:]' < VERSION)': change both"; exit 1; }
+python3 -c "import sys; sys.path.insert(0, 'tools'); import common; common.app_version()"
 BUILD_NUMBER=${COMPANION_BUILD:-1}
 KEY=${POCKET_SPARKLE_PUBLIC_KEY:-}
 if [ -z "$KEY" ] && [ -f tools/release/sparkle-public-key.txt ]; then
@@ -60,10 +54,12 @@ LISTING=$(tar -tzf "$SOURCE")
 if grep -E '(^|/)(local\.env|build|logs)(/|$)|\.(mobileprovision|p12|p8|ipa|dylib)$' <<< "$LISTING" | grep -q .; then
     echo "refusing: the source in the app carries personal or built files"; exit 1
 fi
-for file in layer.env profiles/brighter-shores/profile.json profiles/brighter-shores/install.py launcher/Pocket/PocketSteam.c; do
+for file in layer.env profiles/brighter-shores/profile.json profiles/brighter-shores/imports.json tools/give_signing_identity.sh launcher/Pocket/PocketSteam.c; do
     grep -qxF "$file" <<< "$LISTING" || { echo "refusing: the source in the app has no $file"; exit 1; }
 done
-[ -f "$BUILT/Contents/Resources/CHANGELOG.md" ] || { echo "refusing: the app carries no release notes"; exit 1; }
+for file in CHANGELOG.md words.json; do
+    [ -f "$BUILT/Contents/Resources/$file" ] || { echo "refusing: the app carries no $file"; exit 1; }
+done
 plist() { /usr/libexec/PlistBuddy -c "Print $1" "$BUILT/Contents/Info.plist" 2>/dev/null || true; }
 GOT="$(plist CFBundleShortVersionString) $(plist CFBundleVersion)"
 [ "$GOT" = "$TOLKARA_VERSION $BUILD_NUMBER" ] || { echo "the app is version '$GOT', expected '$TOLKARA_VERSION $BUILD_NUMBER'"; exit 1; }
@@ -94,12 +90,3 @@ rm -rf "build/$NAME.app"
 ditto "$BUILT" "build/$NAME.app"
 UPDATES=$([ -n "$KEY" ] && echo "updates on" || echo "updates off: no Sparkle public key")
 echo "Brighter Pocket Companion $TOLKARA_VERSION ($BUILD_NUMBER, $UPDATES) -> build/$NAME.app"
-[ -n "$DMG" ] || exit 0
-
-STAGE=$(mktemp -d "${TMPDIR:-/tmp}/brighter-pocket-companion.XXXXXX")
-trap 'rm -rf "$STAGE"' EXIT
-ditto "build/$NAME.app" "$STAGE/$NAME.app"
-ln -s /Applications "$STAGE/Applications"
-rm -f "build/$NAME.dmg"
-hdiutil create -volname "$NAME" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "build/$NAME.dmg" >> "$LOG" 2>&1
-echo "-> build/$NAME.dmg"

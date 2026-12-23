@@ -10,7 +10,7 @@
 extern "C" {
 #endif
 
-enum { POCKET_STEAM_BRIDGE_VERSION = 1, POCKET_STEAM_BRIDGE_TICKET_SIZE = 2560 };
+enum { POCKET_STEAM_BRIDGE_VERSION = 1 };
 
 // A web API ticket, or why there is none (an EResult: 1 OK, 3 no connection, ...). Called once,
 // on a thread of the session's.

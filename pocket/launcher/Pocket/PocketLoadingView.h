@@ -1,4 +1,4 @@
-// The screen the app shows while Brighter Shores starts (pocket/patches/0027 makes it the
+// The screen the app shows while Brighter Shores starts (pocket/patches/0005 makes it the
 // launcher's status screen): the app's lockup, what is happening in plain words, and a progress
 // bar from the runtime log. A start that fails says what to do, with Close Pocket and Share Bug Report
 // (PocketReports.h). The launcher's own technical status (its text, the elapsed time, the startup
@@ -27,8 +27,5 @@ NS_ASSUME_NONNULL_BEGIN
 // Development runs: the launcher's technical views, under Details.
 - (void)offerDetails;
 @end
-
-// When Apple's signature for this build runs out, or nil without one (the simulator, an unsigned build).
-FOUNDATION_EXPORT NSDate *_Nullable PocketSignatureExpiry(void);
 
 NS_ASSUME_NONNULL_END

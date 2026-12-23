@@ -360,8 +360,6 @@ BOOL PocketLocalSigningBuildContainer(NSString *executable, NSString *output, NS
 }
 
 // --- the identity -----------------------------------------------------------------------------
-static NSString *const PassphraseArgument = @"--signing-identity-passphrase=";
-
 // Each certificate in a PEM file.
 static NSArray *PEMCertificates(NSString *pem) {
     NSMutableArray *certificates = [NSMutableArray array];
@@ -385,12 +383,7 @@ static void ImportOffered(void) {
     // Never left in Files, imported or not.
     [NSFileManager.defaultManager removeItemAtPath:path error:NULL];
     [NSFileManager.defaultManager removeItemAtPath:chainPath error:NULL];
-    NSString *passphrase = nil;
-    for (NSString *argument in NSProcessInfo.processInfo.arguments)
-        if ([argument hasPrefix:PassphraseArgument]) passphrase = [argument substringFromIndex:PassphraseArgument.length];
-    // From the companion for Windows, which cannot launch the app with an argument: in the Info.plist it signed
-    // (windows/core/src/bundle.rs), new with each install; the identity itself came over the cable apart from it.
-    if (!passphrase.length) passphrase = [NSBundle.mainBundle objectForInfoDictionaryKey:@"PocketSigningIdentityPassphrase"];
+    NSString *passphrase = [NSBundle.mainBundle objectForInfoDictionaryKey:@"PocketSigningIdentityPassphrase"];
     if (![passphrase isKindOfClass:NSString.class] || !passphrase.length) { NSLog(@"[signing] a developer identity was offered without its passphrase; deleted"); return; }
     CFArrayRef items = NULL;
     OSStatus status = SecPKCS12Import((__bridge CFDataRef)bundle,
@@ -437,12 +430,11 @@ BOOL PocketLocalSigningReady(void) {
 // --- containers iOS refuses ---------------------------------------------------------------------
 #if !TARGET_OS_SIMULATOR
 // The page containers in `folder` (<SHA-256 of an executable>.dylib) that iOS refuses, removed
-// when the app can sign them again; how many went. One iOS refuses can never start the game,
+// when the app can sign them again. One iOS refuses can never start the game,
 // and while it is there the start does not make its own (launcher/App/main.m signs only a build
 // that has no container). Without an identity they stay, and a start fails as it did.
-static NSUInteger DropRefusedContainers(NSString *folder) {
+static void DropRefusedContainers(NSString *folder) {
     NSFileManager *files = NSFileManager.defaultManager;
-    NSUInteger dropped = 0;
     BOOL asked = NO, canSign = NO;
     for (NSString *name in [files contentsOfDirectoryAtPath:folder error:NULL]) {
         if (![name.pathExtension isEqualToString:@"dylib"] || name.stringByDeletingPathExtension.length != 64) continue;
@@ -453,12 +445,9 @@ static NSUInteger DropRefusedContainers(NSString *folder) {
             NSLog(@"[signing] iOS refuses the page container %@; no developer identity here to sign it again", name);
             continue;
         }
-        if ([files removeItemAtPath:path error:NULL]) {
-            dropped++;
+        if ([files removeItemAtPath:path error:NULL])
             NSLog(@"[signing] iOS refuses the page container %@: removed, to be signed again on this device", name);
-        }
     }
-    return dropped;
 }
 #endif
 

@@ -12,6 +12,8 @@
 // zstd is the zstd project's reference decoder (PocketZstd.c); LZMA the system's liblzma (in iOS
 // and macOS, without a public header), opened by name; zip's deflate the Compression framework.
 #import "PocketDepot.h"
+#import "PocketDigest.h"
+#import "PocketProto.h"
 #include "PocketZstd.h"
 #import <CommonCrypto/CommonCrypto.h>
 #import <compression.h>
@@ -40,58 +42,8 @@ static const int64_t SpareSpace = 192 << 20;   // beside the files: the signed c
 static NSError *DepotError(PocketDepotError code, NSString *what) {
     return [NSError errorWithDomain:PocketDepotErrorDomain code:code userInfo:@{NSLocalizedDescriptionKey: what}];
 }
-static NSData *Proto(PocketProto *proto) {
-    NSData *data = proto->failed ? nil : [NSData dataWithBytes:proto->data length:proto->size];
-    pocket_proto_free(proto);
-    return data ?: [NSData data];
-}
-static uint64_t Number(NSData *message, unsigned field) {
-    PocketField found;
-    return message && pocket_proto_find(message.bytes, message.length, field, &found) && found.wire != 2 ? found.value : 0;
-}
-static NSData *Bytes(NSData *message, unsigned field) {
-    PocketField found;
-    return message && pocket_proto_find(message.bytes, message.length, field, &found) && found.wire == 2
-        ? [NSData dataWithBytes:found.data length:found.size] : nil;
-}
-static NSString *String(NSData *message, unsigned field) {
-    NSData *bytes = Bytes(message, field);
-    return bytes ? [[NSString alloc] initWithData:bytes encoding:NSUTF8StringEncoding] : nil;
-}
-// Every field with this number, as messages.
-static NSArray<NSData *> *Repeated(NSData *message, unsigned number) {
-    NSMutableArray *found = [NSMutableArray array];
-    const uint8_t *position = message.bytes, *end = position + message.length;
-    PocketField field;
-    while (pocket_proto_next(&position, end, &field) == 1)
-        if (field.field == number && field.wire == 2) [found addObject:[NSData dataWithBytes:field.data length:field.size]];
-    return found;
-}
-static NSString *Hex(NSData *data) {
-    NSMutableString *hex = [NSMutableString stringWithCapacity:data.length * 2];
-    const uint8_t *bytes = data.bytes;
-    for (NSUInteger i = 0; i < data.length; i++) [hex appendFormat:@"%02x", bytes[i]];
-    return hex;
-}
-static NSData *SHA1(const void *bytes, size_t size) {
-    uint8_t digest[CC_SHA1_DIGEST_LENGTH];
-    CC_SHA1(bytes, (CC_LONG)size, digest);
-    return [NSData dataWithBytes:digest length:sizeof digest];
-}
-static NSData *FileSHA1(NSString *path) {
-    int fd = open(path.fileSystemRepresentation, O_RDONLY);
-    if (fd < 0) return nil;
-    CC_SHA1_CTX context;
-    CC_SHA1_Init(&context);
-    uint8_t buffer[1 << 16];
-    ssize_t read_size;
-    while ((read_size = read(fd, buffer, sizeof buffer)) > 0) CC_SHA1_Update(&context, buffer, (CC_LONG)read_size);
-    close(fd);
-    if (read_size < 0) return nil;
-    uint8_t digest[CC_SHA1_DIGEST_LENGTH];
-    CC_SHA1_Final(digest, &context);
-    return [NSData dataWithBytes:digest length:sizeof digest];
-}
+static uint32_t LE16(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
+static uint32_t LE32(const uint8_t *p) { return LE16(p) | LE16(p + 2) << 16; }
 
 // --- KeyValues ------------------------------------------------------------------------------
 typedef struct { const uint8_t *at, *end; } Cursor;
@@ -145,7 +97,7 @@ static NSDictionary *Block(Cursor *c, int depth) {
         }
     }
 }
-NSDictionary *PocketKeyValues(NSData *text) {
+static NSDictionary *KeyValues(NSData *text) {
     Cursor c = {text.bytes, (const uint8_t *)text.bytes + text.length};
     return Block(&c, 0);
 }
@@ -199,7 +151,7 @@ static NSData *UnVZip(NSData *data) {
     const uint8_t *bytes = data.bytes;
     size_t length = data.length;
     if (length < 22 || bytes[0] != 'V' || bytes[1] != 'Z' || bytes[2] != 'a' || bytes[length - 2] != 'z' || bytes[length - 1] != 'v' || !LoadLZMA()) return nil;
-    uint32_t size = (uint32_t)bytes[length - 6] | (uint32_t)bytes[length - 5] << 8 | (uint32_t)bytes[length - 4] << 16 | (uint32_t)bytes[length - 3] << 24;
+    uint32_t size = LE32(bytes + length - 6);
     NSMutableData *alone = [NSMutableData dataWithBytes:bytes + 7 length:5];
     uint64_t size64 = size;
     for (int i = 0; i < 8; i++) { uint8_t b = (uint8_t)(size64 >> (8 * i)); [alone appendBytes:&b length:1]; }
@@ -232,8 +184,6 @@ static NSData *Unzip(NSData *zip) {
     if (length < 22) return nil;
     size_t end = length - 22;
     while (end > 0 && !(bytes[end] == 'P' && bytes[end + 1] == 'K' && bytes[end + 2] == 5 && bytes[end + 3] == 6)) end--;
-    #define LE16(p) ((uint32_t)(p)[0] | (uint32_t)(p)[1] << 8)
-    #define LE32(p) ((uint32_t)(p)[0] | (uint32_t)(p)[1] << 8 | (uint32_t)(p)[2] << 16 | (uint32_t)(p)[3] << 24)
     if (bytes[end] != 'P') return nil;
     uint32_t directory = LE32(bytes + end + 16);
     if ((size_t)directory + 46 > length || LE32(bytes + directory) != 0x02014b50) return nil;
@@ -242,8 +192,6 @@ static NSData *Unzip(NSData *zip) {
     if ((size_t)local + 30 > length || LE32(bytes + local) != 0x04034b50) return nil;
     size_t start = (size_t)local + 30 + LE16(bytes + local + 26) + LE16(bytes + local + 28);
     if (start + packed > length) return nil;
-    #undef LE16
-    #undef LE32
     if (method == 0) return packed == size ? [NSData dataWithBytes:bytes + start length:size] : nil;
     if (method != 8) return nil;
     NSMutableData *out = [NSMutableData dataWithLength:size ? size : 1];
@@ -273,11 +221,9 @@ static NSData *Unzip(NSData *zip) {
 @end
 
 @implementation PocketDepotRelease
-- (instancetype)initWithBranch:(NSString *)branch build:(uint64_t)build manifest:(uint64_t)manifest updated:(NSDate *)updated
-                      download:(uint64_t)download disk:(uint64_t)disk {
+- (instancetype)initWithBranch:(NSString *)branch build:(uint64_t)build manifest:(uint64_t)manifest updated:(NSDate *)updated {
     if ((self = [super init])) {
         _branch = [branch copy]; _buildID = build; _manifestID = manifest; _updated = updated;
-        _downloadSize = download; _diskSize = disk;
     }
     return self;
 }
@@ -311,32 +257,32 @@ static NSData *Unzip(NSData *zip) {
     if (_appInfo) return _appInfo;
     PocketProto tokenRequest = {0};
     pocket_proto_uint(&tokenRequest, 2, _app);
-    NSArray *tokenReplies = [_client request:MsgPICSAccessTokenRequest body:Proto(&tokenRequest) error:error until:nil];
+    NSArray *tokenReplies = [_client request:MsgPICSAccessTokenRequest body:PocketProtoData(&tokenRequest) error:error until:nil];
     if (!tokenReplies) return nil;
     uint64_t token = 0;
-    for (NSData *entry in Repeated(tokenReplies.firstObject, 3)) if (Number(entry, 1) == _app) token = Number(entry, 2);
+    for (NSData *entry in PocketProtoRepeated(tokenReplies.firstObject, 3)) if (PocketProtoNumber(entry, 1) == _app) token = PocketProtoNumber(entry, 2);
     PocketProto app = {0}, request = {0};
     pocket_proto_uint(&app, 1, _app);
     if (token) pocket_proto_uint(&app, 2, token);
     pocket_proto_message(&request, 2, &app);
     pocket_proto_free(&app);
-    NSArray<NSData *> *replies = [_client request:MsgPICSProductInfoRequest body:Proto(&request) error:error
-                                            until:^BOOL(NSData *reply) { return Number(reply, 6) == 0; }];   // response_pending
+    NSArray<NSData *> *replies = [_client request:MsgPICSProductInfoRequest body:PocketProtoData(&request) error:error
+                                            until:^BOOL(NSData *reply) { return PocketProtoNumber(reply, 6) == 0; }];   // response_pending
     if (!replies) return nil;
     for (NSData *reply in replies)
-        for (NSData *entry in Repeated(reply, 1)) {
-            if (Number(entry, 1) != _app) continue;
-            NSData *buffer = Bytes(entry, 5);
+        for (NSData *entry in PocketProtoRepeated(reply, 1)) {
+            if (PocketProtoNumber(entry, 1) != _app) continue;
+            NSData *buffer = PocketProtoBytes(entry, 5);
             if (!buffer.length) {   // a large app's info comes over HTTP instead
-                NSString *host = String(reply, 8);
-                NSData *sha = Bytes(entry, 4);
+                NSString *host = PocketProtoString(reply, 8);
+                NSData *sha = PocketProtoBytes(entry, 4);
                 if (host.length && sha.length) {
-                    NSString *url = [NSString stringWithFormat:@"https://%@/appinfo/%u/sha/%@.txt.gz", host, _app, Hex(sha)];
+                    NSString *url = [NSString stringWithFormat:@"https://%@/appinfo/%u/sha/%@.txt.gz", host, _app, PocketHex(sha)];
                     NSData *gz = [self get:[NSURL URLWithString:url] error:error];
                     buffer = gz ? [self gunzip:gz] : nil;
                 }
             }
-            NSDictionary *parsed = buffer ? PocketKeyValues(buffer) : nil;
+            NSDictionary *parsed = buffer ? KeyValues(buffer) : nil;
             _appInfo = parsed[@"appinfo"] ?: parsed;
             if (_appInfo) return _appInfo;
         }
@@ -347,33 +293,17 @@ static NSData *Unzip(NSData *zip) {
     const uint8_t *bytes = gz.bytes;
     if (gz.length < 18 || bytes[0] != 0x1f || bytes[1] != 0x8b || bytes[2] != 8) return nil;
     size_t start = 10;
-    if (bytes[3] & 4) start += 2 + ((size_t)bytes[10] | (size_t)bytes[11] << 8);
+    if (bytes[3] & 4) start += 2 + LE16(bytes + 10);
     if (bytes[3] & 8) { while (start < gz.length && bytes[start]) start++; start++; }
     if (bytes[3] & 16) { while (start < gz.length && bytes[start]) start++; start++; }
     if (bytes[3] & 2) start += 2;
-    uint32_t size = (uint32_t)bytes[gz.length - 4] | (uint32_t)bytes[gz.length - 3] << 8 | (uint32_t)bytes[gz.length - 2] << 16 | (uint32_t)bytes[gz.length - 1] << 24;
+    uint32_t size = LE32(bytes + gz.length - 4);
     if (start >= gz.length - 8) return nil;
     NSMutableData *out = [NSMutableData dataWithLength:size ? size : 1];
     size_t made = compression_decode_buffer(out.mutableBytes, out.length, bytes + start, gz.length - 8 - start, NULL, COMPRESSION_ZLIB);
     if (made != size) return nil;
     out.length = size;
     return out;
-}
-
-- (NSArray<NSString *> *)branchesWithError:(NSError **)error {
-    NSDictionary *info = [self appInfo:error];
-    if (!info) return nil;
-    NSDictionary *branches = Path(info, @[@"depots", @"branches"]);
-    NSMutableArray *open = [NSMutableArray array];
-    for (NSString *name in [branches.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
-        NSDictionary *branch = branches[name];
-        if (![branch isKindOfClass:NSDictionary.class] || [branch[@"pwdrequired"] intValue]) continue;
-        if (Path(info, @[@"depots", [NSString stringWithFormat:@"%u", _depot], @"manifests", name]))
-            [open addObject:name];
-    }
-    [open removeObject:@"public"];
-    if (Path(info, @[@"depots", [NSString stringWithFormat:@"%u", _depot], @"manifests", @"public"])) [open insertObject:@"public" atIndex:0];
-    return open;
 }
 
 - (PocketDepotRelease *)releaseOnBranch:(NSString *)branch error:(NSError **)error {
@@ -389,9 +319,7 @@ static NSData *Unzip(NSData *zip) {
     }
     NSString *updated = branchInfo[@"timeupdated"];
     return [[PocketDepotRelease alloc] initWithBranch:branch build:strtoull([branchInfo[@"buildid"] UTF8String] ?: "0", NULL, 10)
-        manifest:strtoull(gid.UTF8String, NULL, 10) updated:updated ? [NSDate dateWithTimeIntervalSince1970:updated.doubleValue] : nil
-        download:[manifest isKindOfClass:NSDictionary.class] ? strtoull([manifest[@"download"] UTF8String] ?: "0", NULL, 10) : 0
-            disk:[manifest isKindOfClass:NSDictionary.class] ? strtoull([manifest[@"size"] UTF8String] ?: "0", NULL, 10) : 0];
+        manifest:strtoull(gid.UTF8String, NULL, 10) updated:updated ? [NSDate dateWithTimeIntervalSince1970:updated.doubleValue] : nil];
 }
 
 // --- the content servers -------------------------------------------------------------------------
@@ -400,10 +328,10 @@ static NSData *Unzip(NSData *zip) {
     PocketProto request = {0};
     pocket_proto_uint(&request, 1, _depot);
     pocket_proto_uint(&request, 2, _app);
-    NSArray *replies = [_client request:MsgGetDepotDecryptionKey body:Proto(&request) error:error until:nil];
+    NSArray *replies = [_client request:MsgGetDepotDecryptionKey body:PocketProtoData(&request) error:error until:nil];
     NSData *reply = replies.firstObject;
-    uint64_t result = Number(reply, 1);
-    NSData *key = Bytes(reply, 3);
+    uint64_t result = PocketProtoNumber(reply, 1);
+    NSData *key = PocketProtoBytes(reply, 3);
     if (!reply) return nil;
     if (result != 1 || key.length != 32) {
         if (error) *error = DepotError(PocketDepotErrorNotOwned, [NSString stringWithFormat:@"Steam gave no key for the game's files (error %llu)", result]);
@@ -416,19 +344,18 @@ static NSData *Unzip(NSData *zip) {
     PocketProto request = {0};
     pocket_proto_uint(&request, 1, 0);    // cell_id: Steam picks
     pocket_proto_uint(&request, 2, 20);   // max_servers
-    NSData *reply = [_client call:@"ContentServerDirectory.GetServersForSteamPipe#1" body:Proto(&request) error:error];
+    NSData *reply = [_client call:@"ContentServerDirectory.GetServersForSteamPipe#1" body:PocketProtoData(&request) error:error];
     if (!reply) return nil;
     NSMutableArray *hosts = [NSMutableArray array];
-    for (NSData *server in Repeated(reply, 1)) {
-        NSString *type = String(server, 1), *host = String(server, 9) ?: String(server, 8), *https = String(server, 12);
+    for (NSData *server in PocketProtoRepeated(reply, 1)) {
+        NSString *type = PocketProtoString(server, 1), *host = PocketProtoString(server, 9) ?: PocketProtoString(server, 8), *https = PocketProtoString(server, 12);
         if (!host.length || ![@[@"SteamCache", @"CDN"] containsObject:type ?: @""] || [https isEqualToString:@"none"]) continue;
-        NSArray *allowed = nil;   // a server only for some apps lists them (allowed_app_ids)
+        // (a server only for some apps lists them: allowed_app_ids)
         const uint8_t *position = server.bytes, *end = position + server.length;
         PocketField field;
         NSMutableArray *apps = [NSMutableArray array];
         while (pocket_proto_next(&position, end, &field) == 1) if (field.field == 13 && field.wire == 0) [apps addObject:@(field.value)];
-        allowed = apps;
-        if (allowed.count && ![allowed containsObject:@(_app)]) continue;
+        if (apps.count && ![apps containsObject:@(_app)]) continue;
         [hosts addObject:host];
     }
     if (!hosts.count) {
@@ -477,9 +404,9 @@ static NSData *Unzip(NSData *zip) {
     pocket_proto_uint(&request, 2, _depot);
     pocket_proto_uint(&request, 3, release.manifestID);
     pocket_proto_string(&request, 4, release.branch.UTF8String);
-    NSData *reply = [_client call:@"ContentServerDirectory.GetManifestRequestCode#1" body:Proto(&request) error:error];
+    NSData *reply = [_client call:@"ContentServerDirectory.GetManifestRequestCode#1" body:PocketProtoData(&request) error:error];
     if (!reply) return nil;
-    uint64_t code = Number(reply, 1);
+    uint64_t code = PocketProtoNumber(reply, 1);
     NSString *path = code ? [NSString stringWithFormat:@"depot/%u/manifest/%llu/5/%llu", _depot, release.manifestID, code]
                           : [NSString stringWithFormat:@"depot/%u/manifest/%llu/5", _depot, release.manifestID];
     NSData *zip = [self fetch:path error:error];
@@ -491,9 +418,9 @@ static NSData *Unzip(NSData *zip) {
     const uint8_t *bytes = manifest.bytes;
     size_t at = 0;
     while (at + 4 <= manifest.length) {
-        uint32_t magic = (uint32_t)bytes[at] | (uint32_t)bytes[at + 1] << 8 | (uint32_t)bytes[at + 2] << 16 | (uint32_t)bytes[at + 3] << 24;
+        uint32_t magic = LE32(bytes + at);
         if (magic == 0x32C415AB || at + 8 > manifest.length) break;   // the end
-        uint32_t length = (uint32_t)bytes[at + 4] | (uint32_t)bytes[at + 5] << 8 | (uint32_t)bytes[at + 6] << 16 | (uint32_t)bytes[at + 7] << 24;
+        uint32_t length = LE32(bytes + at + 4);
         if (at + 8 + length > manifest.length) break;
         NSData *section = [NSData dataWithBytes:bytes + at + 8 length:length];
         if (magic == 0x71F617D0) payload = section;
@@ -501,11 +428,11 @@ static NSData *Unzip(NSData *zip) {
         at += 8 + length;
     }
     if (!payload) { if (error) *error = DepotError(PocketDepotErrorCorrupt, @"the build's file list has no files"); return nil; }
-    BOOL encrypted = Number(metadata, 4) != 0;
+    BOOL encrypted = PocketProtoNumber(metadata, 4) != 0;
     NSMutableArray<DepotFile *> *files = [NSMutableArray array];
-    for (NSData *mapping in Repeated(payload, 1)) {
+    for (NSData *mapping in PocketProtoRepeated(payload, 1)) {
         DepotFile *file = [DepotFile new];
-        NSString *name = String(mapping, 1);
+        NSString *name = PocketProtoString(mapping, 1);
         if (encrypted) {
             NSData *sealed = [[NSData alloc] initWithBase64EncodedString:name ?: @"" options:NSDataBase64DecodingIgnoreUnknownCharacters];
             NSData *plain = sealed ? Decrypt(sealed, key) : nil;
@@ -518,16 +445,16 @@ static NSData *Unzip(NSData *zip) {
             return nil;
         }
         file.path = name;
-        file.size = Number(mapping, 2);
-        file.flags = (uint32_t)Number(mapping, 3);
-        file.sha = Bytes(mapping, 5);
-        file.link = String(mapping, 7);
+        file.size = PocketProtoNumber(mapping, 2);
+        file.flags = (uint32_t)PocketProtoNumber(mapping, 3);
+        file.sha = PocketProtoBytes(mapping, 5);
+        file.link = PocketProtoString(mapping, 7);
         NSMutableArray *chunks = [NSMutableArray array];
-        for (NSData *data in Repeated(mapping, 6)) {
+        for (NSData *data in PocketProtoRepeated(mapping, 6)) {
             DepotChunk *chunk = [DepotChunk new];
-            chunk.sha = Bytes(data, 1);
-            chunk.offset = Number(data, 3);
-            chunk.size = (uint32_t)Number(data, 4);
+            chunk.sha = PocketProtoBytes(data, 1);
+            chunk.offset = PocketProtoNumber(data, 3);
+            chunk.size = (uint32_t)PocketProtoNumber(data, 4);
             if (chunk.sha.length != 20 || chunk.offset + chunk.size > file.size) {
                 if (error) *error = DepotError(PocketDepotErrorCorrupt, @"the build's file list is malformed");
                 return nil;
@@ -551,14 +478,14 @@ static NSData *Unzip(NSData *zip) {
 
 // One chunk, from the servers: decrypted, decompressed, its SHA-1 checked.
 - (NSData *)chunk:(DepotChunk *)chunk error:(NSError **)error {
-    NSData *sealed = [self fetch:[NSString stringWithFormat:@"depot/%u/chunk/%@", _depot, Hex(chunk.sha)] error:error];
+    NSData *sealed = [self fetch:[NSString stringWithFormat:@"depot/%u/chunk/%@", _depot, PocketHex(chunk.sha)] error:error];
     if (!sealed) return nil;
     NSData *packed = Decrypt(sealed, _key);
     const uint8_t *head = packed.bytes;
     NSData *plain = packed.length >= 4 && head[0] == 'V' && head[1] == 'Z' ? UnVZip(packed)
                   : packed.length >= 4 && head[0] == 'V' && head[1] == 'S' ? UnVZstd(packed, chunk.size)
                   : packed.length >= 4 && head[0] == 'P' && head[1] == 'K' ? Unzip(packed) : nil;
-    if (!plain || plain.length != chunk.size || ![SHA1(plain.bytes, plain.length) isEqualToData:chunk.sha]) {
+    if (!plain || plain.length != chunk.size || ![PocketSHA1(plain.bytes, plain.length) isEqualToData:chunk.sha]) {
         if (error) *error = DepotError(PocketDepotErrorCorrupt, @"a downloaded chunk did not verify");
         return nil;
     }
@@ -590,7 +517,7 @@ static NSData *Unzip(NSData *zip) {
         if (file.flags & (FileFlagDirectory | FileFlagSymlink)) continue;
         NSString *staged = [staging stringByAppendingPathComponent:file.path];
         NSDictionary *attributes = [manager attributesOfItemAtPath:staged error:NULL];
-        if (attributes && attributes.fileSize == file.size && [FileSHA1(staged) isEqualToData:file.sha]) { advance((int64_t)file.size); continue; }
+        if (attributes && attributes.fileSize == file.size && [PocketFileDigest(staged, NO) isEqualToData:file.sha]) { advance((int64_t)file.size); continue; }
         [work addObject:file];
         // (what an earlier attempt already takes of it is not needed again)
         struct stat part;
@@ -636,7 +563,7 @@ static NSData *Unzip(NSData *zip) {
     if (!resumes) [manager removeItemAtPath:partial error:NULL];
     mode_t mode = file.flags & FileFlagExecutable ? 0755 : 0644;
     NSDictionary *oldAttributes = old ? [manager attributesOfItemAtPath:old error:NULL] : nil;
-    if (!resumes && oldAttributes.fileSize == file.size && [FileSHA1(old) isEqualToData:file.sha] &&
+    if (!resumes && oldAttributes.fileSize == file.size && [PocketFileDigest(old, NO) isEqualToData:file.sha] &&
         copyfile(old.fileSystemRepresentation, partial.fileSystemRepresentation, NULL, COPYFILE_CLONE) == 0) {
         chmod(partial.fileSystemRepresentation, mode);
         [manager removeItemAtPath:target error:NULL];
@@ -659,13 +586,13 @@ static NSData *Unzip(NSData *zip) {
         if (resumes) {
             NSMutableData *here = [NSMutableData dataWithLength:chunk.size];
             if (pread(fd, here.mutableBytes, chunk.size, (off_t)chunk.offset) == (ssize_t)chunk.size &&
-                [SHA1(here.bytes, here.length) isEqualToData:chunk.sha]) { advance(chunk.size); continue; }
+                [PocketSHA1(here.bytes, here.length) isEqualToData:chunk.sha]) { advance(chunk.size); continue; }
         }
         // The same bytes at the same place in the existing file: no download.
         if (oldFD >= 0 && chunk.offset + chunk.size <= oldAttributes.fileSize) {
             NSMutableData *here = [NSMutableData dataWithLength:chunk.size];
             if (pread(oldFD, here.mutableBytes, chunk.size, (off_t)chunk.offset) == (ssize_t)chunk.size &&
-                [SHA1(here.bytes, here.length) isEqualToData:chunk.sha] &&
+                [PocketSHA1(here.bytes, here.length) isEqualToData:chunk.sha] &&
                 pwrite(fd, here.bytes, here.length, (off_t)chunk.offset) == (ssize_t)here.length) {
                 advance(chunk.size);
                 continue;
@@ -686,7 +613,7 @@ static NSData *Unzip(NSData *zip) {
     BOOL synced = fsync(fd) == 0;
     close(fd);
     if (!failed && cancelled && cancelled()) { failed = true; failure = DepotError(PocketDepotErrorCancelled, @"the download was stopped"); }
-    if (!failed && !(synced && [FileSHA1(partial) isEqualToData:file.sha])) {
+    if (!failed && !(synced && [PocketFileDigest(partial, NO) isEqualToData:file.sha])) {
         failed = true;
         failure = DepotError(PocketDepotErrorCorrupt, [NSString stringWithFormat:@"%@ did not verify", file.path]);
         [manager removeItemAtPath:partial error:NULL];   // whole and wrong: nothing in it to go on from

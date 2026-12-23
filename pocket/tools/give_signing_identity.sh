@@ -1,12 +1,13 @@
 #!/bin/bash
-# Gives Brighter Pocket on the device your Apple Development identity, once, so that it signs
-# the page container for a new build of the game itself (launcher/Pocket/PocketLocalSigning.m):
-# a game update then needs no Mac to sign it. The key goes over the cable inside a PKCS#12 file
-# under a random passphrase, which reaches the app only as a launch argument, with the
-# certificates that complete its chain; the app keeps them in its keychain and deletes the
-# files. tools/install.sh runs this with Local signing; it does nothing when the app already
-# has this Mac's current identity with its chain (--again gives it again regardless). macOS may
-# ask to allow the export of the key: choose Allow and enter your Mac password.
+# Gives Brighter Pocket on the device your Apple Development identity, so that it signs the page
+# container for the game it downloads, and for each update, itself
+# (launcher/Pocket/PocketLocalSigning.m). tools/install.sh runs this after installing the app
+# with Local signing: the key goes over the cable inside a PKCS#12 file, with the certificates
+# that complete its chain, and only the app just installed can open it, with the passphrase
+# install.sh put in its Info.plist. The app takes both at its next start, keeps them in its
+# keychain and deletes the files. Does nothing when the app already has this Mac's current
+# identity with its chain (--again gives it again regardless). macOS may ask to allow the
+# export of the key: choose Allow and enter your Mac password.
 #
 # usage: tools/give_signing_identity.sh DEVICE BUNDLE_ID TEAM_ID [--again]
 set -euo pipefail
@@ -15,7 +16,8 @@ cd "$(dirname "$0")/.."
 DEVICE=$1; BUNDLE=$2; TEAM=$3
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
-mkdir -p build/signing-identity
+PASSPHRASE=$(sed -n 's/^POCKET_SIGNING_PASSPHRASE = //p' build/signing-identity/passphrase.xcconfig 2>/dev/null || true)
+[ -n "$PASSPHRASE" ] || { echo "No passphrase for the installed app: run tools/install.sh, which gives the identity itself"; exit 1; }
 TOOL=build/signing-identity/export_signing_identity
 if [ ! -x "$TOOL" ] || [ tools/export_signing_identity.m -nt "$TOOL" ]; then
     xcrun clang -fobjc-arc -O1 -Wall -Wextra -Werror -framework Foundation -framework Security \
@@ -34,17 +36,21 @@ if [ "${4:-}" != --again ] && xcrun devicectl device copy from --device "$DEVICE
     fi
     echo "The developer identity on the device is not this Mac's current one; giving it again."
 fi
-PASSPHRASE=$(python3 -c 'import secrets; print(secrets.token_hex(24))')
 echo "Giving Brighter Pocket your developer identity, so it signs new builds of the game itself."
 echo "macOS may ask to allow the export of its key: choose Allow and enter your Mac password."
-SIGNING_PASSPHRASE="$PASSPHRASE" "$TOOL" "$TEAM" "$WORK/identity.p12" "$WORK/identity-chain.pem"
-for file in identity-chain.pem identity.p12; do
+mkdir "$WORK/give"
+SIGNING_PASSPHRASE="$PASSPHRASE" "$TOOL" "$TEAM" "$WORK/give/identity.p12" "$WORK/give/identity-chain.pem"
+copy() {   # SOURCE DESTINATION
     xcrun devicectl device copy to --device "$DEVICE" --domain-type appDataContainer --domain-identifier "$BUNDLE" \
-        --source "$WORK/$file" --destination "Documents/LocalSigning/$file" > "$WORK/copy.log" 2>&1 \
-        || { cat "$WORK/copy.log"; echo "COPY FAILED: keep the device connected and unlocked"; exit 1; }
-done
-xcrun devicectl device process launch --terminate-existing --device "$DEVICE" "$BUNDLE" \
-    --signing-identity-passphrase="$PASSPHRASE" > "$WORK/launch.log" 2>&1 \
-    || { echo "LAUNCH FAILED: unlock the device and run this again (the copied file is deleted at the app's next start)"; exit 1; }
-sleep 3   # the app takes the identity as it starts
-echo "Brighter Pocket has your developer identity: it signs new builds of the game on the device."
+        --source "$1" --destination "$2" >> "$WORK/copy.log" 2>&1
+}
+copy_files() {   # (the key last: the app takes it with the chain beside it)
+    copy "$WORK/give/identity-chain.pem" Documents/LocalSigning/identity-chain.pem \
+        && copy "$WORK/give/identity.p12" Documents/LocalSigning/identity.p12
+}
+# An app never opened has no Documents/LocalSigning yet: the whole folder goes over then, or, where the device
+# takes neither, the app is opened once, which makes it.
+copy_files || copy "$WORK/give" Documents/LocalSigning \
+    || { xcrun devicectl device process launch --terminate-existing --device "$DEVICE" "$BUNDLE" >> "$WORK/copy.log" 2>&1 && sleep 3 && copy_files; } \
+    || { cat "$WORK/copy.log"; echo "COPY FAILED: keep the device connected and unlocked"; exit 1; }
+echo "Brighter Pocket has your developer identity: it signs the game on the device."

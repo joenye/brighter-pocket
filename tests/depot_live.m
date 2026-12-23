@@ -1,9 +1,9 @@
 // By hand, against Steam itself, as the account in the environment (POCKET_STEAM_ACCOUNT and
 // POCKET_STEAM_REFRESH_TOKEN; tests/depot_live.py fills them from DepotDownloader's remembered
 // login, never printing the token): the app's depot code (launcher/Pocket/PocketDepot.m) finds
-// the public build of Brighter Shores' macOS depot, lists the open branches, and fetches the
-// build into a folder, reusing an existing build's files, or only its small files (--small),
-// which downloads and decodes real chunks. It signs in on a session of its own (a random login
+// the public build of Brighter Shores' macOS depot and fetches it into a folder, reusing an
+// existing build's files, or only its small files (--small), which downloads and decodes real
+// chunks. It signs in on a session of its own (a random login
 // ID): a game played elsewhere on the account is left alone.
 //
 // With --installed WORK APP, the app's updates (launcher/Pocket/PocketInstalledGame.m) go
@@ -45,7 +45,7 @@ static int Installed(PocketDepot *depot, PocketDepotRelease *release, NSString *
     [[NSJSONSerialization dataWithJSONObject:record options:0 error:NULL] writeToFile:recordPath atomically:YES];
     CHECK(![installed isCurrent:release depot:depot]);
     NSError *error = nil;
-    CHECK([installed stage:release depot:depot progress:nil cancelled:nil error:&error]);
+    CHECK([installed stage:release depot:depot progress:nil error:&error]);
     CHECK(![files fileExistsAtPath:lacking] && [installed.staged[@"manifest"] unsignedLongLongValue] == release.manifestID);
     CHECK([installed putStagedInPlace:&error] && !installed.staged);
     CHECK([files fileExistsAtPath:lacking] && installed.manifest == release.manifestID);
@@ -66,7 +66,7 @@ static int Installed(PocketDepot *depot, PocketDepotRelease *release, NSString *
     record = [NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:recordPath] options:NSJSONReadingMutableContainers error:NULL];
     [record removeObjectForKey:@"skip"];
     [[NSJSONSerialization dataWithJSONObject:record options:0 error:NULL] writeToFile:recordPath atomically:YES];
-    CHECK([installed stage:release depot:depot progress:nil cancelled:nil error:&error] && [installed putStagedInPlace:&error]);
+    CHECK([installed stage:release depot:depot progress:nil error:&error] && [installed putStagedInPlace:&error]);
     // A page container of an executable no longer on the device goes once the new build starts.
     NSString *containers = [documents stringByAppendingPathComponent:@"LocalSigning"];
     NSString *stale = [containers stringByAppendingPathComponent:[@"" stringByPaddingToLength:64 withString:@"0" startingAtIndex:0]];
@@ -98,15 +98,13 @@ int main(int argc, char **argv) {
             return 1;
         }
         PocketDepot *depot = [[PocketDepot alloc] initWithClient:client appID:2791440 depotID:2791442];
-        NSArray *branches = [depot branchesWithError:&error];
-        PocketDepotRelease *release = branches ? [depot releaseOnBranch:@"public" error:&error] : nil;
+        PocketDepotRelease *release = [depot releaseOnBranch:@"public" error:&error];
         if (!release) { fprintf(stderr, "depot_live: %s\n", error.localizedDescription.UTF8String); [client disconnect]; return 1; }
         uint32_t playing = 0;
         [NSThread sleepForTimeInterval:1];   // the account's playing state comes just after the logon
         printf("playing elsewhere: %s\n", [client playingElsewhere:&playing] ? [NSString stringWithFormat:@"app %u", playing].UTF8String : "no");
-        printf("branches: %s\n", [branches componentsJoinedByString:@", "].UTF8String);
-        printf("public: build %llu, manifest %llu, updated %s, download %llu bytes, disk %llu bytes\n", release.buildID,
-               release.manifestID, release.updated.description.UTF8String ?: "?", release.downloadSize, release.diskSize);
+        printf("public: build %llu, manifest %llu, updated %s\n", release.buildID, release.manifestID,
+               release.updated.description.UTF8String ?: "?");
         if (installed) {
             int failed = Installed(depot, release, @(argv[2]), @(argv[3]));
             [client disconnect];

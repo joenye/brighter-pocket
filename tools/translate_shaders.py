@@ -2,7 +2,7 @@
 """Translate every shader library of the client on a Mac at once, for a device that refuses them.
 
 usage: tools/translate_shaders.py [--client DIR] [--out DIR] [--simulator] [--keys]
-       tools/translate_shaders.py [--client DIR] [--out DIR] --push [--device UDID] [--via devicectl|pymobiledevice3]
+       tools/translate_shaders.py [--client DIR] [--out DIR] --push [--device UDID]
 
 Only needed if the device's own Metal compiler refuses the client's AIR 1.8 libraries (the
 Diagnostics log says "On-device Metal library <key>: rejected"). Tolkara's fallback then
@@ -15,7 +15,7 @@ pocket/patches/0004) and is written to DIR as <key>.metallib with <key>.metallib
 the client hands them to Metal. That is the cache Tolkara's Metal adapter reads from
 Documents/TranslatedShaders before it asks for anything (translation/Metal/Devices.m,
 translatedLibraryData), so with these copied there the game never waits. --push copies
-DIR there over USB, as the profile's install.py copies the game. Libraries already
+DIR there over USB, into the app TOLKARA_BUNDLE_ID names. Libraries already
 translated in DIR are kept. --keys lists the keys and translates nothing (any OS).
 
 --simulator translates for the iOS Simulator instead (pocket/patches/0007), into
@@ -31,7 +31,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import concurrent.futures
-import importlib.util
 import json
 import os
 import subprocess
@@ -65,22 +64,11 @@ def translated(out: Path, key: str) -> bool:
     return len(data) == ready.get("length") and hashlib.sha256(data).hexdigest() == ready.get("sha256")
 
 
-def translator(platform: Path):
-    path = platform / "tools/translate_metallib.py"
-    if not path.is_file():
-        raise SystemExit(f"no {path}: run tools/prepare.py first")
-    sys.dont_write_bytecode = True
-    spec = importlib.util.spec_from_file_location("translate_metallib", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 def translate_all(libraries: dict[str, bytes], out: Path, platform: Path, simulator: bool = False) -> list[str]:
     """Translate what DIR lacks, one library per core; returns the keys that failed (each with
     <key>.error in DIR)."""
     os.environ.update(common.xcode_env())   # translate_metallib.py finds the compiler through xcodebuild
-    module = translator(platform)
+    module = check_shaders.load_translator(platform / "tools/translate_metallib.py")
     out.mkdir(parents=True, exist_ok=True)
     compiler = module.compiler_path()
     todo = [key for key in sorted(libraries) if not translated(out, key)]
@@ -114,16 +102,10 @@ def translate_all(libraries: dict[str, bytes], out: Path, platform: Path, simula
     return failed
 
 
-def push(out: Path, device: str, via: str) -> None:
-    sys.path.insert(0, str(common.ROOT / "pocket/profiles/brighter-shores"))
-    from install import bundle_id
-    if via == "devicectl":
-        subprocess.run(["xcrun", "devicectl", "device", "copy", "to", "--device", device,
-                        "--domain-type", "appDataContainer", "--domain-identifier", bundle_id(),
-                        "--source", str(out), "--destination", DESTINATION], check=True)
-    else:
-        subprocess.run([sys.executable, "-m", "pymobiledevice3", "apps", "push", "--udid", device,
-                        "--documents", bundle_id(), str(out), DESTINATION.removeprefix("Documents/")], check=True)
+def push(out: Path, device: str, bundle_id: str) -> None:
+    subprocess.run(["xcrun", "devicectl", "device", "copy", "to", "--device", device,
+                    "--domain-type", "appDataContainer", "--domain-identifier", bundle_id,
+                    "--source", str(out), "--destination", DESTINATION], env=common.xcode_env(), check=True)
 
 
 def main() -> int:
@@ -135,7 +117,6 @@ def main() -> int:
     parser.add_argument("--keys", action="store_true", help="list the libraries' keys and stop")
     parser.add_argument("--push", action="store_true", help=f"then copy DIR to {DESTINATION} on the device")
     parser.add_argument("--device", help="the device UDID (default: DEVICE in local.env)")
-    parser.add_argument("--via", choices=["devicectl", "pymobiledevice3"], default="devicectl")
     args = parser.parse_args()
     if args.simulator and args.push:
         parser.error("--push copies to a device; tools/run_simulator.py copies the simulator's")
@@ -150,10 +131,11 @@ def main() -> int:
         return 1
     print(f"all {len(libraries)} translated into {args.out}")
     if args.push:
-        device = args.device or common.setting("DEVICE") or os.environ.get("DEVICE")
-        if not device:
-            parser.error("pass --device or set DEVICE")
-        push(args.out, device, args.via)
+        device = args.device or common.setting("DEVICE")
+        bundle_id = common.setting("TOLKARA_BUNDLE_ID")
+        if not device or not bundle_id:
+            parser.error("set DEVICE (or pass --device) and TOLKARA_BUNDLE_ID in local.env")
+        push(args.out, device, bundle_id)
         print(f"copied to {DESTINATION} on {device}")
     return 0
 

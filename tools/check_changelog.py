@@ -65,7 +65,8 @@ def parse(lines):
 
 
 def problems(text: str):
-    out = []
+    out = [f"{line!r}: not a release's heading (## [x.y.z] - YYYY-MM-DD)"
+           for line in text.splitlines() if line.startswith("## ") and not SECTION.match(line)]
     for version, date, lines in sections(text):
         if version == "Unreleased":
             continue

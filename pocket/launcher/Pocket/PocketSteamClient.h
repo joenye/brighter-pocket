@@ -6,10 +6,28 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-FOUNDATION_EXPORT NSString *const PocketSteamErrorDomain;
 // Posted (object: the client, on its connection's queue) when Steam sends a playing session state: another
 // device starting or stopping the game.
-FOUNDATION_EXPORT NSString *const PocketSteamPlayingStateNotification;   // codes: EResults, or the ones below
+FOUNDATION_EXPORT NSString *const PocketSteamPlayingStateNotification;
+// How the player's Steam account lists this device.
+FOUNDATION_EXPORT NSString *const PocketSteamDeviceName;
+
+// Errors: Steam's own answers (an EResult), or, from 1000 on, what became of the connection.
+FOUNDATION_EXPORT NSString *const PocketSteamErrorDomain;
+typedef NS_ENUM(NSInteger, PocketSteamResult) {   // the EResults the app tells apart
+    PocketSteamResultNoConnection = 3,
+    PocketSteamResultInvalidPassword = 5,
+    PocketSteamResultLoggedInElsewhere = 6,       // another session plays
+    PocketSteamResultBusy = 10,
+    PocketSteamResultAccessDenied = 15,
+    PocketSteamResultTimeout = 16,
+    PocketSteamResultServiceUnavailable = 20,
+    PocketSteamResultLogonSessionReplaced = 34,
+    PocketSteamResultTryAnotherCM = 48,           // down for maintenance
+    PocketSteamResultInvalidLoginAuthCode = 65,
+    PocketSteamResultRateLimitExceeded = 84,
+    PocketSteamResultTwoFactorCodeMismatch = 88,
+};
 typedef NS_ENUM(NSInteger, PocketSteamError) {
     PocketSteamErrorNoServer = 1000,      // the directory named no connection manager
     PocketSteamErrorConnection = 1001,    // the WebSocket failed or closed
@@ -17,6 +35,18 @@ typedef NS_ENUM(NSInteger, PocketSteamError) {
     PocketSteamErrorMalformed = 1003,     // Steam sent a frame that could not be read
     PocketSteamErrorPlayingElsewhere = 1004,   // another device plays the game (startGame:), or did not stop when asked
 };
+FOUNDATION_EXPORT BOOL PocketSteamFailed(NSError *_Nullable error, NSInteger code);   // a PocketSteamResult or PocketSteamError
+FOUNDATION_EXPORT BOOL PocketSteamPlaysElsewhere(NSError *_Nullable error);
+// Steam answered (not a connection that failed)...
+FOUNDATION_EXPORT BOOL PocketSteamAnswered(NSError *_Nullable error);
+// ...with trouble of its own, whatever was asked...
+FOUNDATION_EXPORT BOOL PocketSteamInTrouble(NSError *_Nullable error);
+// ...or no to the kept login itself: signing in again is then the way on.
+FOUNDATION_EXPORT BOOL PocketSteamLoginRefused(NSError *_Nullable error);
+
+// Every account and player name a client has used or shown this run, for what must not name anyone (PocketReports.h).
+FOUNDATION_EXPORT void PocketSteamNoteName(NSString *_Nullable name);
+FOUNDATION_EXPORT NSArray<NSString *> *PocketSteamNamesSeen(void);
 
 @interface PocketSteamClient : NSObject
 // Set before logging on: the same one for each of a device's sessions, so that Steam ends the one before
@@ -35,9 +65,9 @@ typedef NS_ENUM(NSInteger, PocketSteamError) {
 @property(nonatomic, readonly) int loggedOffResult;
 // YES while a game runs on another session of the account, with its app ID (0 if not named).
 - (BOOL)playingElsewhere:(uint32_t *_Nullable)appID;
-// Wait (up to seconds) for Steam's first playing session state after logon, so that a game on another
+// Wait a moment for Steam's first playing session state after logon, so that a game on another
 // device is known before this one starts. NO if none came (Steam then has none to report).
-- (BOOL)awaitPlayingState:(NSTimeInterval)seconds;
+- (BOOL)awaitPlayingState;
 // End the game on the account's other device, as the Steam client's "playing on another computer" dialog
 // does on confirm, and wait for Steam to say the account is free. NO with an error if it is still playing.
 - (BOOL)takeOverPlaying:(NSError **)error;

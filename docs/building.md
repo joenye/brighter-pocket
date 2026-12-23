@@ -1,8 +1,8 @@
 # Building from the command line
 
-Most people should use the companion instead: the [README](../README.md#set-up). This page is the same
+Most people should use the companion instead: the [README](../README.md#installation). This page is the same
 work manually, and the routes the app does not take. Everything runs on an Apple silicon Mac with
-Xcode; you bring your own copy of the game, and nothing of it is in this repository or the app.
+Xcode. Nothing of the game is in this repository or the app; the checks use your own copy of it.
 
 ## Once
 
@@ -13,12 +13,12 @@ Xcode; you bring your own copy of the game, and nothing of it is in this reposit
 2. **Python tools** (the Python 3.9 macOS ships is enough; the core tools need no packages):
 
    ```bash
-   python3 -m venv .venv && .venv/bin/pip install zstandard pymobiledevice3
+   python3 -m venv .venv && .venv/bin/pip install zstandard
    ```
 
-   `zstandard` is for `tools/check_shaders.py`, `pymobiledevice3` for copying the game to a
-   device without Xcode's devicectl.
-3. **The game**: install Brighter Shores in the Steam app on the Mac, then
+   `zstandard` is for the tools that read the client's shader libraries (`tools/check_shaders.py`,
+   `translate_shaders.py` and `run_simulator.py`).
+3. **The game**, for the checks, the simulator and the emulator (the app on a phone downloads its own): install Brighter Shores in the Steam app on the Mac, then
    `.venv/bin/python tools/fetch_client.py` copies it, unchanged, into `client/<date>_<manifest>/`
    (about 1 GB). `--depot` downloads it with DepotDownloader instead (`DEPOT_DOWNLOADER`,
    `STEAM_USER`), for a build Steam has not installed (`--manifest`).
@@ -29,13 +29,13 @@ Xcode; you bring your own copy of the game, and nothing of it is in this reposit
 ## The companion
 
 ```bash
-tools/make_companion.sh [--dmg]     # build/Brighter Pocket Companion.app (and .dmg)
+tools/make_companion.sh             # build/Brighter Pocket Companion.app
 tools/release/release.sh --unsigned # a release's files in build/release/, ad hoc
 ```
 
-Brighter Pocket Companion is Tolkara Management (`platform/docs/MANAGEMENT.md`) built from the
-prepared tree, so it carries this layer's source and profile, adapted by `pocket/patches/0020`
-onward and `pocket/management/`, and builds Brighter Pocket from that source on the player's
+Brighter Pocket Companion (`pocket/management/`, which began as Tolkara Management,
+`platform/docs/MANAGEMENT.md`) is built from the prepared tree, so it carries this layer's source and
+profile (`pocket/patches/0020`), and builds Brighter Pocket from that source on the player's
 Mac. A local build has its updates off unless `tools/release/sparkle-public-key.txt` holds the
 key. Releases are built and signed on GitHub from a tag; [releasing.md](releasing.md) has the
 steps, the secrets and how a download is checked.
@@ -47,38 +47,36 @@ The platform's own scripts build, sign with your team and install, from the prep
 ```bash
 python3 tools/prepare.py          # platform/ + patches + this layer -> build/platform
 cd build/platform                 # your local.env is copied in
-tools/install.sh                  # build, sign, install; with Local signing also the page container
-python3 profiles/brighter-shores/install.py --source "$HOME/Library/Application Support/Steam/steamapps/common/Brighter Shores" --device <UDID>
+tools/install.sh                  # build, sign, install, and give the app the identity it signs with
 ```
 
 with these in `local.env`:
 
 - `DEVELOPMENT_TEAM` (your team's ID; a free Personal Team with `TOLKARA_SIGNING=personal`),
   `DEVICE` (the UDID, `xcrun devicectl list devices`), `TOLKARA_BUNDLE_ID` (unique to you);
-- `GUEST_EXE` naming the client's executable, which makes the compatibility libraries for it
-  and the page container from it;
-- `TOLKARA_MODE=local-signing`, the one route Brighter Pocket supports. (Tolkara's other mode,
-  Developer service, is left in `platform/` but is not offered or supported here.)
+- optional, `GUEST_EXE` naming a client's executable: the compatibility libraries are then made for
+  it, rather than from the profile's `imports.json`, and its page container goes to the device too.
+
+It installs with Local signing, the one mode Brighter Pocket supports (`pocket/layer.env`). (Tolkara's
+other mode, Developer service, is left in `platform/` but is not offered or supported here.)
 
 With Local signing, `tools/install.sh` also runs `tools/give_signing_identity.sh DEVICE BUNDLE
 TEAM` once per install of the app (it asks the device whether it has one): your Apple
-Development identity goes to the app in a PKCS#12 file under a random passphrase, which only a
-launch argument carries; the app keeps it in its keychain and deletes the file. macOS may ask
+Development identity goes to the app in a PKCS#12 file under a random passphrase, which is in the
+installed app's Info.plist; the app keeps the key in its keychain and deletes the file. macOS may ask
 once to allow the export of the key. With it the app signs the page container for a build that
 has none itself (`--again` gives the identity again).
 
-Open the app on the device: it starts Brighter Shores (patch 0028; Tolkara's library shows
-only when there is no game or no execution mode). The first time, over the game's main menu,
-it asks you to sign in to Steam (account name, password, then a Steam Guard code or approval in
-the Steam Mobile app); it keeps Steam's sign-in token in the keychain from then on. Its log is in the Diagnostics menu, and in the app's
-`Documents/native-guest.log`.
+Open the app on the device. The first time it asks you to sign in to Steam (account name, password,
+then a Steam Guard code or approval in the Steam Mobile app), downloads Brighter Shores and starts it;
+it keeps Steam's sign-in token in the keychain from then on. Its log is in a bug report (its settings,
+Help), and in the app's `Documents/native-guest.log`.
 
 After Steam updates the game, the app updates it on the device (`docs/architecture.md`,
 "Updates"), and signs the new build itself the first time it starts;
 it runs as long as it imports nothing the compatibility libraries were not made for. If it
-does, the app offers the build before back: run `tools/fetch_client.py`, then
-`tools/install.sh` again (the compatibility libraries and the page container are made for one
-executable). `tests/depot_live.py` runs the app's download against Steam itself on the Mac, by
+does, the app offers the build before back: run `tools/fetch_client.py`, write the profile's
+`imports.json` again (docs/windows.md, "How it works") and install again. `tests/depot_live.py` runs the app's download against Steam itself on the Mac, by
 hand, as `STEAM_USER` with DepotDownloader's remembered login: `--small DIR` fetches the small
 files (real chunks), `DIR EXISTING` fetches a build reusing another, `--installed WORK APP` goes
 through an update, a failed start and going back on a copy of APP.

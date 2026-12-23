@@ -4,7 +4,7 @@ dependencies, so the tools here need nothing beyond the Python macOS ships.
 
 Only what the Brighter Shores client uses is read: 64-bit little-endian arm64 and
 x86_64 images, fat (universal) wrappers, LC_DYLD_CHAINED_FIXUPS with the plain 64-bit
-pointer formats, the exports trie and the Objective-C class, selector and stub
+pointer formats, the exports trie and the Objective-C class and selector
 sections. Anything else is refused with a reason rather than guessed at.
 """
 from __future__ import annotations
@@ -21,19 +21,14 @@ CPU_ARM64 = 0x0100000C
 CPU_X86_64 = 0x01000007
 CPU_NAMES = {CPU_ARM64: "arm64", CPU_X86_64: "x86_64"}
 MH_EXECUTE = 2
-MH_DYLIB = 6
 
 LC_REQ_DYLD = 0x80000000
-LC_SYMTAB = 0x2
 LC_LOAD_DYLIB = 0xC
-LC_ID_DYLIB = 0xD
 LC_LOAD_WEAK_DYLIB = 0x18 | LC_REQ_DYLD
 LC_SEGMENT_64 = 0x19
 LC_UUID = 0x1B
-LC_RPATH = 0x1C | LC_REQ_DYLD
 LC_REEXPORT_DYLIB = 0x1F | LC_REQ_DYLD
 LC_ENCRYPTION_INFO_64 = 0x2C
-LC_MAIN = 0x28 | LC_REQ_DYLD
 LC_BUILD_VERSION = 0x32
 LC_DYLD_EXPORTS_TRIE = 0x33 | LC_REQ_DYLD
 LC_DYLD_CHAINED_FIXUPS = 0x34 | LC_REQ_DYLD
@@ -101,7 +96,6 @@ class Import:
     ordinal: int       # 1-based index into dylibs, or one of the special ordinals
     name: str
     weak: bool
-    addend: int = 0
 
 
 @dataclass
@@ -175,24 +169,18 @@ class Image:
             raise MachOError("load commands run past the end of the image")
         self.segments: list[Segment] = []
         self.dylibs: list[Dylib] = []
-        self.rpaths: list[str] = []
         self.uuid: str | None = None
         self.platform: str | None = None
         self.minos: str | None = None
         self.sdk: str | None = None
-        self.entry: int | None = None
         self.encrypted = False
-        self.install_name: str | None = None
         self.chained: tuple[int, int] | None = None
         self.exports_trie: tuple[int, int] | None = None
-        self.dyld_info = False
-        self.commands: list[int] = []
         at = 32
         for _ in range(ncmds):
             cmd, size = struct.unpack("<2I", data[at:at + 8])
             if size < 8 or at + size > 32 + sizeofcmds:
                 raise MachOError(f"load command {cmd:#x} has a bad size")
-            self.commands.append(cmd)
             body = data[at:at + size]
             if cmd == LC_SEGMENT_64:
                 name = body[8:24].split(b"\0")[0].decode()
@@ -208,18 +196,12 @@ class Image:
                 self.segments.append(seg)
             elif cmd in DYLIB_COMMANDS:
                 self.dylibs.append(Dylib(cstring(body, struct.unpack("<I", body[8:12])[0]), DYLIB_COMMANDS[cmd]))
-            elif cmd == LC_ID_DYLIB:
-                self.install_name = cstring(body, struct.unpack("<I", body[8:12])[0])
-            elif cmd == LC_RPATH:
-                self.rpaths.append(cstring(body, struct.unpack("<I", body[8:12])[0]))
             elif cmd == LC_UUID:
                 self.uuid = body[8:24].hex().upper()
             elif cmd == LC_BUILD_VERSION:
                 platform, minos, sdk = struct.unpack("<3I", body[8:20])
                 self.platform = PLATFORMS.get(platform, str(platform))
                 self.minos, self.sdk = _version(minos), _version(sdk)
-            elif cmd == LC_MAIN:
-                self.entry = struct.unpack("<Q", body[8:16])[0]
             elif cmd == LC_ENCRYPTION_INFO_64:
                 self.encrypted = struct.unpack("<I", body[16:20])[0] != 0
             elif cmd == LC_DYLD_CHAINED_FIXUPS:
@@ -227,7 +209,6 @@ class Image:
             elif cmd == LC_DYLD_EXPORTS_TRIE:
                 self.exports_trie = struct.unpack("<2I", body[8:16])
             elif cmd in (LC_DYLD_INFO, LC_DYLD_INFO_ONLY):
-                self.dyld_info = True
                 ex_off, ex_size = struct.unpack("<2I", body[40:48])
                 if ex_size:
                     self.exports_trie = (ex_off, ex_size)
@@ -246,9 +227,6 @@ class Image:
     def section(self, segment: str, name: str) -> Section | None:
         seg = self.segment(segment)
         return next((s for s in seg.sections if s.name == name), None) if seg else None
-
-    def sections(self) -> list[Section]:
-        return [s for seg in self.segments for s in seg.sections]
 
     def offset_of(self, vmaddr: int) -> int | None:
         for seg in self.segments:
@@ -295,22 +273,22 @@ class Image:
         for i in range(count):
             if fmt == 1:      # DYLD_CHAINED_IMPORT
                 raw = struct.unpack("<I", blob[imports_off + 4 * i:imports_off + 4 * i + 4])[0]
-                ordinal, weak, name_off, addend = raw & 0xFF, (raw >> 8) & 1, raw >> 9, 0
+                ordinal, weak, name_off = raw & 0xFF, (raw >> 8) & 1, raw >> 9
                 if ordinal >= 0xF0:
                     ordinal -= 0x100
             elif fmt == 2:    # DYLD_CHAINED_IMPORT_ADDEND
-                raw, addend = struct.unpack("<Ii", blob[imports_off + 8 * i:imports_off + 8 * i + 8])
+                raw = struct.unpack("<I", blob[imports_off + 8 * i:imports_off + 8 * i + 4])[0]
                 ordinal, weak, name_off = raw & 0xFF, (raw >> 8) & 1, raw >> 9
                 if ordinal >= 0xF0:
                     ordinal -= 0x100
             elif fmt == 3:    # DYLD_CHAINED_IMPORT_ADDEND64
-                raw, addend = struct.unpack("<Qq", blob[imports_off + 16 * i:imports_off + 16 * i + 16])
+                raw = struct.unpack("<Q", blob[imports_off + 16 * i:imports_off + 16 * i + 8])[0]
                 ordinal, weak, name_off = raw & 0xFFFF, (raw >> 16) & 1, raw >> 32
                 if ordinal >= 0xFFF0:
                     ordinal -= 0x10000
             else:
                 raise MachOError(f"chained import format {fmt} not read here")
-            out.append(Import(ordinal, cstring(blob, symbols_off + name_off), bool(weak), addend))
+            out.append(Import(ordinal, cstring(blob, symbols_off + name_off), bool(weak)))
         self._imports = out
         return out
 
@@ -427,20 +405,6 @@ class Image:
             return []
         return [self.string_at(self.pointer(refs.addr + 8 * i)) for i in range(refs.size // 8)]
 
-    def objc_stub_selectors(self) -> dict[int, str]:
-        """__objc_stubs: stub address to the selector it sends (adrp/ldr x1 from a selref)."""
-        stubs = self.section("__TEXT", "__objc_stubs")
-        out = {}
-        if not stubs:
-            return out
-        at = self.offset_of(stubs.addr)
-        for k in range(stubs.size // 32):
-            w0, w1 = struct.unpack("<2I", self.data[at + 32 * k:at + 32 * k + 8])
-            page = adrp_target(stubs.addr + 32 * k, w0)
-            ref = page + ((w1 >> 10) & 0xFFF) * 8
-            out[stubs.addr + 32 * k] = self.string_at(self.pointer(ref))
-        return out
-
     def objc_classes(self) -> list[dict]:
         """Classes the image defines: name, superclass (an import or one of its own), methods."""
         classlist = self.section("__DATA_CONST", "__objc_classlist") or self.section("__DATA", "__objc_classlist")
@@ -480,14 +444,6 @@ class Image:
                 else:
                     methods.append(self.string_at(self.pointer(entry)))
         return name, methods
-
-
-def adrp_target(pc: int, word: int) -> int:
-    immlo, immhi = (word >> 29) & 3, (word >> 5) & 0x7FFFF
-    imm = (immhi << 2) | immlo
-    if imm & (1 << 20):
-        imm -= 1 << 21
-    return (pc & ~0xFFF) + (imm << 12)
 
 
 def _version(v: int) -> str:

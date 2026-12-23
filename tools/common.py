@@ -1,4 +1,7 @@
-"""Paths and settings every tool shares.
+#!/usr/bin/env python3
+"""Paths, settings and small helpers every tool shares.
+
+usage (from a script): tools/common.py KEY     # prints that setting, or nothing
 
 Settings come from the environment, then from the repository's ignored local.env
 (KEY=value lines, as local.env.example lists them). Nothing personal is committed.
@@ -7,9 +10,11 @@ names an Xcode that xcode-select does not.
 """
 from __future__ import annotations
 
+import hashlib
 import os
 import shlex
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,31 +24,45 @@ OUT = ROOT / "out"
 # Where the client sits inside a downloaded depot, and inside the app bundle.
 DEPOT_APP = Path("x64arm64/Brighter Shores.app")
 BUNDLE_EXECUTABLE = Path("Contents/MacOS/Brighter Shores")
-STEAM_LIBRARY = Path("Contents/MacOS/libsteam_api.dylib")
 COMPLETE = ".complete"
 
 
-def settings() -> dict[str, str]:
-    """pocket/layer.env (the layer's committed defaults), then local.env, then the environment."""
+def read_env(path: Path) -> dict[str, str]:
+    """A file of KEY=value lines, as a shell reads them."""
     values: dict[str, str] = {}
-    for env_file in (ROOT / "pocket/layer.env", ROOT / "local.env"):
-        if not env_file.is_file():
-            continue
-        for line in env_file.read_text().splitlines():
-            line = line.strip()
-            if not line or line.startswith("#") or "=" not in line:
-                continue
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
             key, value = line.split("=", 1)
-            parts = shlex.split(value) if value.strip() else [""]
-            values[key.strip()] = parts[0] if parts else ""
-    for key, value in os.environ.items():
-        values[key] = value
+            values[key.strip()] = "".join(shlex.split(value, comments=True)[:1])
     return values
 
 
-def setting(key: str, default: str | None = None) -> str | None:
-    value = settings().get(key)
-    return value if value else default
+def setting(key: str, default: str = "") -> str:
+    """A setting from the environment, else local.env, else pocket/layer.env (the layer's committed defaults)."""
+    if os.environ.get(key):
+        return os.environ[key]
+    for env_file in (ROOT / "local.env", ROOT / "pocket/layer.env"):
+        value = read_env(env_file).get(key) if env_file.is_file() else None
+        if value:
+            return value
+    return default
+
+
+def app_version() -> str:
+    """The app's version (pocket/layer.env, TOLKARA_APP_VERSION), which must be the release's (VERSION)."""
+    version, release = setting("TOLKARA_APP_VERSION"), (ROOT / "VERSION").read_text().strip()
+    if version != release:
+        raise SystemExit(f"pocket/layer.env TOLKARA_APP_VERSION is {version!r} but VERSION is {release!r}: change both")
+    return version
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def downloaded_clients() -> list[Path]:
@@ -86,3 +105,9 @@ def client_app(client: Path | None = None) -> Path:
     if not (app / BUNDLE_EXECUTABLE).is_file():
         raise SystemExit(f"{app} holds no {BUNDLE_EXECUTABLE}")
     return app
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: tools/common.py KEY")
+    print(setting(sys.argv[1]))

@@ -1,7 +1,7 @@
 // A game's files from Steam's content system, on the device: which build Steam has on a branch
 // (the app's product info), and that build's depot files, verified, with only what changed
 // downloaded (unchanged files and chunks are taken from the build already there). It uses a
-// signed-in PocketSteamClient (a session of its own: Steam keeps the game's session as it is)
+// signed-in PocketSteamClient (the game's own session)
 // and Steam's content servers over HTTPS. The waiting methods block: call them off the main thread.
 #import <Foundation/Foundation.h>
 #import "PocketSteamClient.h"
@@ -25,15 +25,12 @@ typedef NS_ENUM(NSInteger, PocketDepotError) {
 @property(nonatomic, readonly, copy) NSString *branch;
 @property(nonatomic, readonly) uint64_t buildID, manifestID;
 @property(nonatomic, readonly, nullable) NSDate *updated;          // when the branch got this build
-@property(nonatomic, readonly) uint64_t downloadSize, diskSize;    // the whole build's, from the product info (0 if not given)
 @end
 
 @interface PocketDepot : NSObject
 - (instancetype)initWithClient:(PocketSteamClient *)client appID:(uint32_t)appID depotID:(uint32_t)depotID;
 - (instancetype)init NS_UNAVAILABLE;
 
-// The branches a player may choose (no password), "public" first.
-- (nullable NSArray<NSString *> *)branchesWithError:(NSError **)error;
 // Steam's current build on a branch.
 - (nullable PocketDepotRelease *)releaseOnBranch:(NSString *)branch error:(NSError **)error;
 
@@ -53,8 +50,5 @@ typedef NS_ENUM(NSInteger, PocketDepotError) {
            cancelled:(nullable BOOL (^)(void))cancelled
                error:(NSError **)error;
 @end
-
-// Steam's text KeyValues (the product info's format) as nested dictionaries; nil if malformed.
-FOUNDATION_EXPORT NSDictionary<NSString *, id> *_Nullable PocketKeyValues(NSData *text);
 
 NS_ASSUME_NONNULL_END

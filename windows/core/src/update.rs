@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-const LATEST: &str = "https://github.com/joenye/brighter-pocket/releases/latest";
+pub const LATEST: &str = "https://github.com/joenye/brighter-pocket/releases/latest";
 
 /// x.y.z of an address ending in /tag/vx.y.z.
 fn tagged(address: &str) -> Option<[u32; 3]> {

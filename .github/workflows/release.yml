@@ -25,9 +25,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  XCODE_APP: /Applications/Xcode_27.1.app
-  XCODEGEN_VERSION: 2.46.0
-  XCODEGEN_SHA256: 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
   # Apple's "Developer ID Certification Authority" (G2) intermediate, which codesign needs when
   # the .p12 holds only the leaf. Pinned by checksum; importing it grants no trust of its own.
   DEVELOPER_ID_CA_URL: https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
@@ -89,23 +86,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Select Xcode
-        run: |
-          set -euo pipefail
-          # The pinned one when the image has it, else the newest it has.
-          app="$XCODE_APP"
-          [[ -d "$app" ]] || app="$(find /Applications -maxdepth 1 -name 'Xcode_*.app' | sort -V | tail -1)"
-          sudo xcode-select -s "$app"
-          xcodebuild -version
-
-      - name: Install XcodeGen
-        run: |
-          set -euo pipefail
-          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
-            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
-          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
-          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/xcode
+        with:
+          xcodegen: true
 
       # A throwaway keychain holding only the Developer ID identity, its password random and
       # never leaving this step; deleted at the end.

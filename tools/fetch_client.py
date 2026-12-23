@@ -2,7 +2,7 @@
 """Copy the macOS Brighter Shores client, unchanged, into client/.
 
 usage: tools/fetch_client.py                  # from this Mac's Steam install (the default)
-       tools/fetch_client.py --depot [--manifest ID] [--qr] [--executable-only]
+       tools/fetch_client.py --depot [--manifest ID] [--qr]
        tools/fetch_client.py --depot --list   # the public manifest, nothing downloaded
 
 The macOS depot (2791442 of app 2791440) holds one universal Brighter Shores.app
@@ -23,7 +23,6 @@ naming the DepotDownloader binary.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import os
 import re
 import shutil
@@ -122,23 +121,9 @@ def download(args: argparse.Namespace, tmp: Path) -> tuple[str, str] | None:
             print(text.read_text())
         shutil.rmtree(listing, ignore_errors=True)
         return None
-    extra: list[str] = []
-    if args.executable_only:
-        tmp.mkdir()
-        files = tmp.parent / ".filelist"
-        files.write_text(f"{common.DEPOT_APP / common.BUNDLE_EXECUTABLE}\n{common.DEPOT_APP / 'Contents/Info.plist'}\n")
-        extra = ["-filelist", str(files)]
-    manifest, date = manifest_of(run(base + ["-dir", str(tmp), *extra]))
+    manifest, date = manifest_of(run(base + ["-dir", str(tmp)]))
     shutil.rmtree(tmp / ".DepotDownloader", ignore_errors=True)
     return manifest, date
-
-
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def main() -> None:
@@ -147,11 +132,9 @@ def main() -> None:
     parser.add_argument("--manifest", help="with --depot: a specific manifest of the macOS depot (default: the public one)")
     parser.add_argument("--qr", action="store_true", help="with --depot: log in by scanning a QR code with the Steam app")
     parser.add_argument("--list", action="store_true", help="with --depot: print the public manifest and its files only")
-    parser.add_argument("--executable-only", action="store_true",
-                        help="with --depot: only the executable and Info.plist (enough for tools/analyze_client.py)")
     args = parser.parse_args()
-    if not args.depot and (args.manifest or args.qr or args.list or args.executable_only):
-        parser.error("--manifest, --qr, --list and --executable-only go with --depot")
+    if not args.depot and (args.manifest or args.qr or args.list):
+        parser.error("--manifest, --qr and --list go with --depot")
     common.CLIENTS.mkdir(exist_ok=True)
     tmp = common.CLIENTS / ".download"
     shutil.rmtree(tmp, ignore_errors=True)
@@ -174,8 +157,8 @@ def main() -> None:
         shutil.rmtree(dest)
     tmp.rename(dest)
     marker = (f"manifest={manifest}\ndepot={MAC_DEPOT}\nsource={source}\n"
-              f"executable_sha256={sha256(dest / common.DEPOT_APP / common.BUNDLE_EXECUTABLE)}\n"
-              f"executable_only={int(args.executable_only)}\ndownloaded_at={datetime.now(timezone.utc).isoformat(timespec='seconds')}\n")
+              f"executable_sha256={common.sha256(dest / common.DEPOT_APP / common.BUNDLE_EXECUTABLE)}\n"
+              f"downloaded_at={datetime.now(timezone.utc).isoformat(timespec='seconds')}\n")
     (dest / common.COMPLETE).write_text(marker)
     print(f"client: {dest}")
 

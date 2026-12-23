@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check that the iPad's own Metal compiler path accepts every shader the client ships.
 
-usage: tools/check_shaders.py [--client DIR]       (needs: pip install zstandard)
+usage: tools/check_shaders.py [--client DIR] [--pinned] [--translator FILE]     (needs: pip install zstandard)
 
 The macOS client keeps its shaders as Metal libraries (MTLB) in assetBundle4 (fragment)
 and assetBundle7 (vertex): each bundle is a big-endian u32 header size, a zstd frame
@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import struct
 import sys
 from collections import Counter
@@ -26,6 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common  # noqa: E402
+import macho  # noqa: E402
 
 SHADER_BUNDLES = {4: "fragment", 7: "vertex"}
 
@@ -150,27 +152,16 @@ def accepts(b: bytes, air1_libraries: bool = True) -> str | None:
     return None
 
 
-def varint(b: bytes, at: int) -> tuple[int, int]:
-    value = shift = 0
-    while True:
-        byte = b[at]
-        at += 1
-        value |= (byte & 0x7F) << shift
-        shift += 7
-        if not byte & 0x80:
-            return value, at
-
-
 def libraries(bundle: Path):
     """(object index, library bytes) for every Metal library in a shader bundle."""
     import zstandard
     data = bundle.read_bytes()
     header_size = struct.unpack(">I", data[:4])[0]
     header = zstandard.ZstdDecompressor().decompressobj().decompress(data[4:4 + header_size])
-    count, at = varint(header, 0)
+    count, at = macho.uleb(header, 0)
     start = 4 + header_size
     for index in range(count):
-        length, at = varint(header, at)
+        length, at = macho.uleb(header, at)
         obj = zstandard.ZstdDecompressor().decompressobj().decompress(data[start:start + length])
         start += length
         pos = 0
@@ -184,6 +175,17 @@ def libraries(bundle: Path):
         raise SystemExit(f"{bundle.name}: the object table does not cover the file")
 
 
+def load_translator(path: Path):
+    """A prepared tree's tools/translate_metallib.py, loaded without leaving __pycache__ beside it."""
+    if not path.is_file():
+        raise SystemExit(f"no {path}: run tools/prepare.py first")
+    sys.dont_write_bytecode = True
+    spec = importlib.util.spec_from_file_location("translate_metallib", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--client", type=Path, help="a client/ folder or a Brighter Shores.app (default: newest download)")
@@ -192,13 +194,7 @@ def main() -> None:
                         help="also read every library with this tools/translate_metallib.py (the Mac fallback; "
                              "a prepared tree's has pocket/patches/0004)")
     args = parser.parse_args()
-    translator = None
-    if args.translator:   # loaded without leaving __pycache__ beside it (platform/ stays as pinned)
-        sys.dont_write_bytecode = True
-        import importlib.util
-        spec = importlib.util.spec_from_file_location("translate_metallib", args.translator)
-        translator = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(translator)
+    translator = load_translator(args.translator) if args.translator else None
     try:
         import zstandard  # noqa: F401
     except ImportError:

@@ -48,14 +48,14 @@ installed Mac companion reads `releases/latest/download/appcast.xml`, and the Wi
    `windows-companion`.
 4. Two checks no runner can make. If the game has been updated since the last release, run
    `tests/run.sh` with the current client (`tools/fetch_client.py`): it fails when the game imports
-   something the app for Windows was not built for (`windows/imports.json`, docs/windows.md). And on
+   something the app was not built for (`pocket/profiles/brighter-shores/imports.json`, docs/windows.md). And on
    Windows, in `windows/`, see that Apple still takes the companion's sign-in:
    `cargo test -p pocket-setup apple_refuses -- --ignored --nocapture`.
 5. Commit, then tag and push the tag: `git tag -s vx.y.z -m "Brighter Pocket Companion x.y.z"`,
    `git push origin vx.y.z`.
 6. Nothing else: the run starts by itself. It checks the tag is `v` + `VERSION`, that the
    CHANGELOG section is dated, and that no release of that tag exists yet; to run again, delete
-   the release first.
+   the release first (and the tag, for another commit).
 7. Once it is published, in brighter-atlas: `node scripts/pocket/notes.ts` (writes
    `webapp/notes/pocket.md` from this CHANGELOG.md, for the released versions only), commit and
    deploy. The site's release gate (`node scripts/release.ts`) refuses a deploy whose Brighter
@@ -119,7 +119,7 @@ app built in the same run, and signs it on the player's PC with their Apple Acco
 
 ## Updates in the companion
 
-Sparkle 2 (pinned in pocket/patches/0034) checks the appcast on its schedule and asks before
+Sparkle 2 (pinned in `pocket/management/project.yml`) checks the appcast on its schedule and asks before
 installing; Settings turns the automatic checks off, and the app menu has Check for Updates.
 A build without a public key (any local build until the key is committed, and forks) has
 updates off and says so in the menu and Settings. After an update, the companion shows the

@@ -4,7 +4,7 @@ platform's tools/package_ipa.sh builds it, named Brighter Pocket; or, with --sim
 the same app for the iOS Simulator (tools/run_simulator.py runs it).
 
 usage: tools/build_ios.py [--simulator] [--companion windows] [--for-client [DIR]] [--write-plan [FILE]]
-                          [--out PATH] [--name "Pocket"]
+                          [--out PATH]
 
 Needs Xcode (DEVELOPER_DIR in local.env when xcode-select names another developer
 folder). It follows the platform's TolkaraDiagnostics target (project.yml, AppBase): the
@@ -21,10 +21,10 @@ certificates are left out. A sideloading tool (SideStore, AltStore, Sideloadly) 
 run a game. The simulator needs no JIT: memory it maps executes.
 
 --companion windows builds the app the companion for Windows carries (windows/, docs/windows.md):
-execution mode Local signing, the game fetched from Steam by the app itself, its own bundle
-identifier (never the Mac companion's app), and the compatibility libraries made from
-windows/imports.json: what the client imports, planned as --for-client does (--write-plan
-writes it), so that the release can be built where no client is.
+execution mode Local signing, its own bundle identifier (never the Mac companion's app), and
+the compatibility libraries made from the profile's imports.json, so that the release can be
+built where no client is: what the client imports, planned as --for-client does. --write-plan
+writes that file; the Mac companion's build uses it too (pocket/patches/0022).
 
 The device build lands in build/ios/Payload (the emulator loads the adapters from there)
 and is zipped to build/BrighterPocket-unsigned.ipa; the simulator build is the app folder
@@ -47,17 +47,15 @@ import common  # noqa: E402
 import prepare  # noqa: E402
 
 MINIMUM_OS = "17.0"
-# The app the companion for Windows carries: what the client imports (names of Apple's and Steam's
-# functions, nothing of the game), its bundle identifier before the companion adds the player's team,
-# and what its Info.plist says beyond the Mac's (launcher/Pocket/PocketCompanion.h).
-PLAN = common.ROOT / "windows/imports.json"
+# What the client imports: names of Apple's and Steam's functions, nothing of the game.
+PLAN = common.ROOT / "pocket/profiles/brighter-shores/imports.json"
+# The app the companion for Windows carries: its bundle identifier before the companion adds the
+# player's team, and what its Info.plist says beyond the Mac's (launcher/Pocket/PocketCompanion.h).
 WINDOWS_BUNDLE_ID = "local.brighterpocket.pc"
-WINDOWS_KEYS = {"PocketCompanionComputer": "PC", "PocketGameFromSteam": True}
-# The app's full name, which its own text uses (pocket/patches/0035), and its executable and
-# folder (build/ios*/Payload/BrighterPocket.app), whatever its Home Screen name (--name).
-APP_NAME = common.setting("TOLKARA_APP_NAME", "Brighter Pocket")
-# The app's version (pocket/layer.env, patch 0042), which must be the release's (VERSION).
-APP_VERSION = common.setting("TOLKARA_APP_VERSION", "0.1")
+WINDOWS_KEYS = {"PocketCompanionComputer": "PC"}
+# The app's full name, and its executable and folder (build/ios*/Payload/BrighterPocket.app),
+# whatever its Home Screen name (TOLKARA_DISPLAY_NAME).
+APP_NAME = "Brighter Pocket"
 EXECUTABLE = "BrighterPocket"
 # launcher/App.entitlements as project.yml generates it: the two memory capabilities.
 ENTITLEMENTS = {"com.apple.developer.kernel.increased-memory-limit": True,
@@ -108,20 +106,19 @@ def compile_app(tree: Path, tools: dict, objects: Path, executable: Path) -> Non
          "-Wl,-rpath,@executable_path/Frameworks", "-framework", "Security", "-lz"])
 
 
-def info_plist(tree: Path, tools: dict, name: str, bundle_id: str, executable: str, icons: list[str],
-               mode: str = "external-jit") -> dict:
+def info_plist(tree: Path, tools: dict, bundle_id: str, icons: list[str], mode: str) -> dict:
     """launcher/Info.plist with its build settings filled in, and what Xcode generates beside it
     (project.yml: GENERATE_INFOPLIST_FILE and the INFOPLIST_KEY_ settings of AppBase)."""
     text = (tree / "launcher/Info.plist").read_text()
-    for key, value in {"CURRENT_PROJECT_VERSION": "1", "MARKETING_VERSION": APP_VERSION, "GUEST_RUNTIME": "emulated",
-                       "TOLKARA_MODE": mode, "TOLKARA_APP_NAME": APP_NAME}.items():
+    for key, value in {"CURRENT_PROJECT_VERSION": "1", "MARKETING_VERSION": common.app_version(), "GUEST_RUNTIME": "emulated",
+                       "TOLKARA_MODE": mode, "POCKET_SIGNING_PASSPHRASE": ""}.items():
         text = text.replace(f"$({key})", value)
     plist = plistlib.loads(text.encode())
     if "$(" in text:
         raise SystemExit("launcher/Info.plist names a build setting this builder does not know")
     plist.update({
-        "CFBundleDevelopmentRegion": "en", "CFBundleExecutable": executable, "CFBundleIdentifier": bundle_id,
-        "CFBundleInfoDictionaryVersion": "6.0", "CFBundleName": APP_NAME, "CFBundleDisplayName": name,
+        "CFBundleDevelopmentRegion": "en", "CFBundleExecutable": EXECUTABLE, "CFBundleIdentifier": bundle_id,
+        "CFBundleInfoDictionaryVersion": "6.0", "CFBundleName": APP_NAME, "CFBundleDisplayName": common.setting("TOLKARA_DISPLAY_NAME"),
         "CFBundlePackageType": "APPL", "CFBundleSupportedPlatforms": [tools["platform"]], "MinimumOSVersion": MINIMUM_OS,
         "DTPlatformName": tools["sdk"], "DTSDKName": tools["sdk"] + tools["sdk_version"],
         "LSRequiresIPhoneOS": True, "UIDeviceFamily": [1, 2], "UIRequiredDeviceCapabilities": ["arm64"],
@@ -183,81 +180,75 @@ def sign(app: Path, build: Path, simulator: bool) -> None:
     run(["codesign", "--force", "--sign", "-", "--timestamp=none", *claims, str(app)])
 
 
-def compatibility_libraries(tree: Path, tools: dict, app: Path, executable: Path | None, plan: Path | None = None,
-                            write_plan: Path | None = None) -> None:
-    """The platform's own builder, as tools/build_emulated_guest.sh runs it: generic (one adapter
-    per translation/<Framework>, resolved by name on the device), or made for one executable
-    (tools/classify.py plans each import; the library map goes to Guest/libraries.json, and an
-    import nothing provides stops the launch instead of becoming a stub), or from such a plan
-    written before (PLAN)."""
-    guest = app / "Guest"
-    if plan is not None:
-        work = common.BUILD / f"native-{tools['build']}"
-        work.mkdir(parents=True, exist_ok=True)
-        planned = json.loads(plan.read_text())
-        (guest / "libraries.json").write_text(json.dumps(planned["libraries"]))
-        (work / "surface.json").write_text(json.dumps(planned["imports"]))
-        command = [sys.executable, "tools/build_shims.py", tools["shims"], str(work / "surface.json"), str(app / "Frameworks")]
-    elif executable is None:
-        command = [sys.executable, "tools/build_shims.py", tools["shims"], "generic", str(app / "Frameworks"),
-                   str(guest / "absent.json")]
+def client_plan(tree: Path, client: Path) -> dict:
+    """What the client imports from each system library and what answers it here (tools/classify.py): the
+    platform's own library map and surface, in one. Planned against the iOS SDK whichever platform the
+    adapters are for, as tools/build_emulated_guest.sh does."""
+    work = common.BUILD / "plan"
+    work.mkdir(parents=True, exist_ok=True)
+    sdk = str(common.sdk_path("iphoneos"))
+    run([sys.executable, "tools/classify.py", "--bundled", str(client), "--sdk", sdk,
+         "--out", str(work / "SURFACE.md"), "--map", str(work / "map.json"), "--raw", str(work / "surface.json")], cwd=tree)
+    planned = {"libraries": json.loads((work / "map.json").read_text()), "imports": json.loads((work / "surface.json").read_text())}
+    # The SDK by a name of its own: build_shims.py puts its own in place of whatever the plan calls it, and where
+    # this Mac keeps Xcode is nobody's business.
+    return json.loads(json.dumps(planned).replace(sdk, "/SDK"))
+
+
+def compatibility_libraries(tree: Path, tools: dict, app: Path, plan: dict | None) -> None:
+    """The platform's own builder, as tools/build_emulated_guest.sh runs it: made for a plan (the library map goes
+    to Guest/libraries.json, and an import nothing provides stops the launch instead of becoming a stub), or
+    without one generic: one adapter per translation/<Framework>, resolved by name on the device."""
+    guest, frameworks = app / "Guest", str(app / "Frameworks")
+    if plan is None:
+        made_for = ["generic", frameworks, str(guest / "absent.json")]
     else:
-        work = common.BUILD / f"native-{tools['build']}"
-        work.mkdir(parents=True, exist_ok=True)
-        # classify.py plans against the iOS SDK whichever platform the adapters are for, as
-        # build_emulated_guest.sh does.
-        run([sys.executable, "tools/classify.py", "--bundled", str(executable), "--sdk", str(common.sdk_path("iphoneos")),
-             "--out", str(work / "SURFACE.md"), "--map", str(work / "map.json"), "--raw", str(work / "surface.json")],
-            cwd=tree)
-        shutil.copy2(work / "map.json", guest / "libraries.json")
-        if write_plan:
-            write_plan.parent.mkdir(parents=True, exist_ok=True)
-            planned = {"libraries": json.loads((work / "map.json").read_text()), "imports": json.loads((work / "surface.json").read_text())}
-            # The SDK by a name of its own: build_shims.py puts its own in place of whatever the plan calls it,
-            # and where this Mac keeps Xcode is nobody's business.
-            text = json.dumps(planned, indent=1, sort_keys=True).replace(str(common.sdk_path("iphoneos")), "/SDK")
-            write_plan.write_text(text + "\n")
-            print(f"wrote {write_plan}")
-        command = [sys.executable, "tools/build_shims.py", tools["shims"], str(work / "surface.json"), str(app / "Frameworks")]
-    result = subprocess.run(command, cwd=tree, env=tools["env"], capture_output=True, text=True)
+        surface = common.BUILD / f"native-{tools['build']}" / "surface.json"
+        surface.parent.mkdir(parents=True, exist_ok=True)
+        surface.write_text(json.dumps(plan["imports"]))
+        (guest / "libraries.json").write_text(json.dumps(plan["libraries"]))
+        made_for = [str(surface), frameworks]
+    result = subprocess.run([sys.executable, "tools/build_shims.py", tools["shims"], *made_for],
+                            cwd=tree, env=tools["env"], capture_output=True, text=True)
     if result.returncode:
         raise SystemExit(f"tools/build_shims.py failed:\n{result.stdout}{result.stderr}")
     print(result.stdout.rstrip())
 
 
-def build(out: Path | None, name: str, executable: Path | None, simulator: bool, windows: bool = False,
+def build(out: Path | None = None, client: Path | None = None, simulator: bool = False, windows: bool = False,
           write_plan: Path | None = None) -> Path:
-    """Builds the app; returns the .ipa (device) or the .app (simulator)."""
+    """Builds the app, for the client's executable when one is given; returns the .ipa (device) or the .app (simulator)."""
     tools = toolchain(simulator)
     build_dir = common.BUILD / tools["build"]
     tree = common.BUILD / "platform"
     prepare.prepare(tree)
     if build_dir.exists():
         shutil.rmtree(build_dir)
-    executable_name = EXECUTABLE   # the same whatever the Home Screen name
-    app = build_dir / "Payload" / f"{executable_name}.app"
+    app = build_dir / "Payload" / f"{EXECUTABLE}.app"
     (app / "Frameworks").mkdir(parents=True)
-    guest = app / "Guest"
-    (guest / "Profiles").mkdir(parents=True)
+    profiles = app / "Guest/Profiles"
+    profiles.mkdir(parents=True)
 
     print(f"compiling the launcher and runtime ({tools['target']})")
-    compile_app(tree, tools, build_dir / "objects", app / executable_name)
+    compile_app(tree, tools, build_dir / "objects", app / EXECUTABLE)
 
-    print("building the compatibility libraries (" + (f"for {executable.name}" if executable is not None else "from its plan" if windows else "generic") + ")")
-    compatibility_libraries(tree, tools, app, executable, PLAN if windows and executable is None else None, write_plan)
+    print(f"building the compatibility libraries ({'for the client' if client else 'from its imports.json' if windows else 'generic'})")
+    plan = client_plan(tree, client) if client else json.loads(PLAN.read_text()) if windows else None
+    if write_plan:
+        write_plan.parent.mkdir(parents=True, exist_ok=True)
+        write_plan.write_text(json.dumps(plan, indent=1, sort_keys=True) + "\n")
+        print(f"wrote {write_plan}")
+    compatibility_libraries(tree, tools, app, plan)
 
-    # TOLKARA_PROFILES (pocket/layer.env: brighter-shores) names the profiles the app carries,
-    # as the platform's own build does with pocket/patches/0022; empty means all.
-    wanted = [name for name in common.setting("TOLKARA_PROFILES", "").split(":") if name]
-    for profile in sorted((tree / "profiles").glob("*/profile.json")):
-        if wanted and profile.parent.name not in wanted:
-            continue
+    # TOLKARA_PROFILES (pocket/layer.env) names the profiles the app carries, as in the platform's own build.
+    for name in common.setting("TOLKARA_PROFILES").split(":"):
+        profile = tree / "profiles" / name / "profile.json"
         run([sys.executable, str(tree / "tools/check_profile.py"), str(profile)])
-        shutil.copy2(profile, guest / "Profiles" / f"{profile.parent.name}.json")
+        shutil.copy2(profile, profiles / f"{name}.json")
 
     asset_images(tree, tools, build_dir, app)
     bundle_id = WINDOWS_BUNDLE_ID if windows else common.setting("TOLKARA_BUNDLE_ID", "local.tolkara.app")
-    plist = info_plist(tree, tools, name, bundle_id, executable_name, icons(tree, app), "local-signing" if windows else "external-jit")
+    plist = info_plist(tree, tools, bundle_id, icons(tree, app), "local-signing" if windows else "external-jit")
     if windows:
         plist.update(WINDOWS_KEYS)
     (app / "Info.plist").write_bytes(plistlib.dumps(plist, fmt=plistlib.FMT_BINARY))
@@ -265,14 +256,11 @@ def build(out: Path | None, name: str, executable: Path | None, simulator: bool,
 
     sign(app, build_dir, simulator)
     if simulator:
-        if out is not None:
-            raise SystemExit("--out names the .ipa; the simulator build stays in " + str(app.parent))
         print(f"simulator build: {app}")
         return app
     out = out or common.BUILD / ("BrighterPocket-windows.ipa" if windows else "BrighterPocket-unsigned.ipa")
     out.parent.mkdir(parents=True, exist_ok=True)
-    if out.exists():
-        out.unlink()
+    out.unlink(missing_ok=True)
     run(["zip", "-qry", str(out.resolve()), "Payload"], cwd=build_dir)
     print(f"unsigned build: {out} ({out.stat().st_size / 1e6:.1f} MB)")
     return out
@@ -281,26 +269,22 @@ def build(out: Path | None, name: str, executable: Path | None, simulator: bool,
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", type=Path, help="the .ipa (default: build/BrighterPocket-unsigned.ipa)")
-    parser.add_argument("--name", default=common.setting("TOLKARA_DISPLAY_NAME", "Pocket"),
-                        help="the app's name on the device (default: TOLKARA_DISPLAY_NAME, pocket/layer.env)")
     parser.add_argument("--simulator", action="store_true", help="build for the iOS Simulator instead of a device")
     parser.add_argument("--for-client", nargs="?", const="newest", metavar="DIR",
                         help="make the compatibility libraries for the downloaded client (default: the newest) "
                              "instead of generic ones")
     parser.add_argument("--companion", choices=["windows"], help="the app the companion for Windows carries")
     parser.add_argument("--write-plan", nargs="?", type=Path, const=PLAN, metavar="FILE",
-                        help="with --for-client: write what the client imports to windows/imports.json, or to FILE")
+                        help=f"with --for-client: write what the client imports to {PLAN.relative_to(common.ROOT)}, or to FILE")
     args = parser.parse_args()
     if args.write_plan and not args.for_client:
         parser.error("--write-plan needs --for-client")
-    release = (common.ROOT / "VERSION").read_text().strip()
-    if APP_VERSION != release:
-        raise SystemExit(f"pocket/layer.env TOLKARA_APP_VERSION is {APP_VERSION!r} but VERSION is {release!r}: change both")
-    executable = None
+    if args.out and args.simulator:
+        parser.error("--out names the .ipa; the simulator build stays in build/ios-simulator/Payload")
+    client = None
     if args.for_client:
-        app = common.client_app(None if args.for_client == "newest" else Path(args.for_client))
-        executable = app / common.BUNDLE_EXECUTABLE
-    build(args.out, args.name, executable, args.simulator, args.companion == "windows", args.write_plan)
+        client = common.client_app(None if args.for_client == "newest" else Path(args.for_client)) / common.BUNDLE_EXECUTABLE
+    build(args.out, client, args.simulator, args.companion == "windows", args.write_plan)
 
 
 if __name__ == "__main__":

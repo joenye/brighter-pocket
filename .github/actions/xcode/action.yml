@@ -1,0 +1,39 @@
+# Xcode as every job here uses it, and XcodeGen for the ones that build the companion for macOS.
+# The one place either version is pinned.
+name: Xcode
+description: Selects the pinned Xcode and, when asked, installs the pinned XcodeGen.
+
+inputs:
+  xcodegen:
+    description: "'true' to install XcodeGen, which generates the companion's project."
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - name: Select Xcode
+      shell: bash
+      env:
+        # On GitHub's newest macOS image (arm64). Pinned when the image has it, so an image update
+        # cannot change it under a pull request; else the newest the image has.
+        XCODE_APP: /Applications/Xcode_27.1.app
+      run: |
+        set -euo pipefail
+        app="$XCODE_APP"
+        [[ -d "$app" ]] || app="$(find /Applications -maxdepth 1 -name 'Xcode_*.app' | sort -V | tail -1)"
+        sudo xcode-select -s "$app"
+        xcodebuild -version
+    - name: Install XcodeGen
+      if: inputs.xcodegen == 'true'
+      shell: bash
+      env:
+        # The checksum is the digest GitHub publishes for the release's xcodegen.zip.
+        XCODEGEN_VERSION: 2.46.0
+        XCODEGEN_SHA256: 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
+      run: |
+        set -euo pipefail
+        curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+          "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+        echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+        unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+        echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"

@@ -8,9 +8,9 @@ use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
 
+use crate::words::WORDS;
+
 const DAY: u64 = 86_400;
-/// As the app itself warns: two days before.
-pub const RENEW_WITHIN: u64 = 2 * DAY;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -33,7 +33,7 @@ impl Installed {
         there == Some(false) && now >= self.installed + SETTLED
     }
     pub fn renewal_due(&self, now: u64) -> bool {
-        self.expires <= now + RENEW_WITHIN
+        self.expires <= now + WORDS.renew_within_days * DAY
     }
 }
 
@@ -59,7 +59,7 @@ impl RecordFile {
     pub fn read(&self) -> Record {
         fs::read(&self.path).ok().and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default()
     }
-    pub fn change(&self, change: impl FnOnce(&mut Record)) -> io::Result<Record> {
+    pub fn change(&self, change: impl FnOnce(&mut Record)) -> io::Result<()> {
         let mut record = self.read();
         change(&mut record);
         if let Some(folder) = self.path.parent() {
@@ -67,8 +67,7 @@ impl RecordFile {
         }
         let next = self.path.with_extension("json.new");
         fs::write(&next, serde_json::to_vec_pretty(&record)?)?;
-        fs::rename(&next, &self.path)?;
-        Ok(record)
+        fs::rename(&next, &self.path)
     }
 }
 

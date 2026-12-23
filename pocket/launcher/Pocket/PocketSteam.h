@@ -5,7 +5,7 @@
 // SteamAuthTicket is the public reference). It owns no socket: the caller carries frames to
 // and from a Steam connection manager over a WebSocket and calls in from one thread at a time.
 // Plain C, so the host tests and the live check run it unchanged (tests/steam_session_test.c,
-// tests/steam_live.py).
+// tests/steam_sessions_live.py).
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
@@ -108,8 +108,6 @@ int pocket_steam_web_ticket(PocketSteamSession *session, uint32_t app_id, const 
 int pocket_steam_ticket_acknowledged(const PocketSteamSession *session, uint32_t crc);
 // Withdraw a ticket from Steam (the game is done with it).
 void pocket_steam_cancel_ticket(PocketSteamSession *session, uint32_t crc);
-// Send Steam the tickets still held again (on a new connection after the old one dropped).
-void pocket_steam_register_tickets(PocketSteamSession *session);
 
 // --- the authentication service's messages (Authentication.*#1) -------------------------------
 // A small protobuf writer and reader for them, shared with the session's own messages.

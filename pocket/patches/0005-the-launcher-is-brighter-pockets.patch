@@ -1,0 +1,364 @@
+Make the launcher Brighter Pocket's: opening the app starts the game, on this layer's own screens.
+
+Brighter Pocket carries one game for a player who should meet no library, execution mode chooser, Diagnostics or
+developer's status lines. Each part is this layer's own code (launcher/Pocket/), called from here:
+- A plain launch goes straight to the loading screen (PocketLoadingView.m, which statusController makes the status
+  screen's view: the same status label, elapsed time and startup activity, under Details in development runs only) and
+  starts the game: startPocket. Asked first, once: whether to share a report when Pocket closed unexpectedly last time
+  (PocketReports.m, which also keeps the last session's logs).
+- Steam comes before the game: the sign-in, then the build Steam has now (PocketSteamLaunch.m, PocketGameUpdates.m), in
+  libraryViewController:startApp:, before the start hashes and signs the executable an update changes. A development
+  run's --native-startup asks the same in runNativeGame:. With no game on the device yet, the same path downloads it.
+- The page container of a build that has none is made and signed here, on the device (PocketLocalSigning.m, with
+  Tolkara's own signer, tools/sign_guest_local.m), with the developer identity the companion gave the app after
+  installing it. What opens that identity's file is in Info.plist, new with each install (tools/install.sh, 0022).
+- A start that cannot go on says what to do on the loading screen, in a player's words (PocketReportText.m), with Close
+  Pocket and Share Bug Report. An alert would name what only Tolkara's library shows.
+- Dark always, and the layer's tint (PocketTheme.h), as the game and brighteratlas.com/pocket are. The microphone's
+  usage text names the game.
+Development runs (launches with arguments, tools/) keep Tolkara's screens; the Diagnostics menu gains Sign out of Steam.
+
+Upstream note: Brighter Pocket's own. Of general use would be a setting that starts the default app at launch, a hook for
+an app's own startup screen, and signing on the device.
+
+--- a/authorization/App/Integrated-Info.plist
++++ b/authorization/App/Integrated-Info.plist
+@@ -12,9 +12,13 @@
+ 	<string>$(GUEST_RUNTIME)</string>
+ 	<key>TolkaraPreselectedExecutionMode</key>
+ 	<string>$(TOLKARA_MODE)</string>
++	<key>PocketSigningIdentityPassphrase</key>
++	<string>$(POCKET_SIGNING_PASSPHRASE)</string>
++	<key>UIUserInterfaceStyle</key>
++	<string>Dark</string>
+ 	<key>TKPairingKeychainGroup</key>
+ 	<string>$(AppIdentifierPrefix)$(TOLKARA_KEYCHAIN_GROUP)</string>
+ 	<key>NSMicrophoneUsageDescription</key>
+-	<string>Allow the app you run in Tolkara to use the microphone, for example for in-game voice chat.</string>
++	<string>Allow the game you play to use the microphone, for example for in-game voice chat.</string>
+ </dict>
+ </plist>
+--- a/launcher/Info.plist
++++ b/launcher/Info.plist
+@@ -12,7 +12,11 @@
+ 	<string>$(GUEST_RUNTIME)</string>
+ 	<key>TolkaraPreselectedExecutionMode</key>
+ 	<string>$(TOLKARA_MODE)</string>
++	<key>PocketSigningIdentityPassphrase</key>
++	<string>$(POCKET_SIGNING_PASSPHRASE)</string>
++	<key>UIUserInterfaceStyle</key>
++	<string>Dark</string>
+ 	<key>NSMicrophoneUsageDescription</key>
+-	<string>Allow the app you run in Tolkara to use the microphone, for example for in-game voice chat.</string>
++	<string>Allow the game you play to use the microphone, for example for in-game voice chat.</string>
+ </dict>
+ </plist>
+--- a/launcher/App/main.m
++++ b/launcher/App/main.m
+@@ -12,6 +12,12 @@
+ #import "SignedFileProbe.h"
+ #import "StartupActivity.h"
+ #import "../Cloud/SteamCloudCoordinator.h"
++#import "../Pocket/PocketCompanion.h"
++#import "../Pocket/PocketSteamLaunch.h"
++#import "../Pocket/PocketLocalSigning.h"
++#import "../Pocket/PocketLoadingView.h"
++#import "../Pocket/PocketReports.h"
++#import "../Pocket/PocketTheme.h"
+ #include "HostDiagnostics.h"
+ #include <errno.h>
+ #include <mach/mach_time.h>
+@@ -29,6 +35,7 @@
+ @property(nonatomic, strong) TKLaunchProgressView *launchProgress;
+ @property(nonatomic, strong) TKStartupActivityView *startupActivity;
+ @property(nonatomic, strong) UIButton *diagnosticsButton;
++@property(nonatomic, strong) PocketLoadingView *loading;
+ @property(nonatomic, strong) UINavigationController *navigation;
+ @property(nonatomic, strong) TKLibraryViewController *libraryController;
+ @property(nonatomic, strong) TKAppLibrary *library;
+@@ -80,6 +87,16 @@ static NSString *FilesFolderName(void) {
+     NSDictionary *info=NSBundle.mainBundle.infoDictionary; id name=info[@"CFBundleDisplayName"]?:info[@"CFBundleName"];
+     return [name isKindOfClass:NSString.class] && [name length] ? name : @"this app";
+ }
++// Brighter Pocket: the app's page container, made and signed here first when this build of the game has none yet (a
++// download, an update). problem: why it could not be, for the player.
++static NSString *SignedContainer(TKAppLibrary *library, TKApp *app, NSString *sha, dispatch_block_t willSign, NSString **problem) {
++    NSString *own=TKLocalSigningAppContainerPath(NSHomeDirectory(),sha), *executable=app ? [library executablePathForApp:app error:NULL] : nil;
++    if (own && executable && ![NSFileManager.defaultManager fileExistsAtPath:own]) {
++        if (willSign) willSign();
++        PocketLocalSigningBuildContainer(executable,own,problem);
++    }
++    return TKLocalSigningFindContainer(NSHomeDirectory(),sha);
++}
+ static NSString *LocalSigningNeeds(NSString *sha256) {
+     NSString *container=TKLocalSigningAppContainerDisplayPath(sha256)?:TKLocalSigningContainerDisplayPath();
+     return [NSString stringWithFormat:@"Local signing needs this app's page container at %@ (visible in Files > On My iPad > %@ > LocalSigning). "
+@@ -191,6 +208,10 @@ static BOOL PreparedFromOutside(void) { return hd_may_run_unsigned_code() || ng_
+     static BOOL started;
+     if (started) return;
+     started = YES;
++    // Brighter Pocket: this session's log, and how the last one ended (launcher/Pocket/PocketReports.h).
++    PocketReportsStart();
++    // The developer identity the companion gave it; no container iOS refuses.
++    PocketLocalSigningAtLaunch();
+     NSArray<NSString *> *arguments=NSProcessInfo.processInfo.arguments;
+     // --execution-mode=<id> > saved choice > TOLKARA_MODE preselection > ask.
+     NSString *source=nil;
+@@ -205,6 +226,7 @@ static BOOL PreparedFromOutside(void) { return hd_may_run_unsigned_code() || ng_
+     // can receive containers (tools/install.sh launches once if needed).
+     if (self.executionMode==TKExecutionModeLocalSigning) PrepareLocalSigningFolder();
+     self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
++    self.window.tintColor = PocketGold();
+     [self reserveExecutableMemory];
+     self.library = OpenLibrary();
+ #if TOLKARA_INTEGRATED_AUTH
+@@ -230,8 +252,11 @@ static BOOL PreparedFromOutside(void) { return hd_may_run_unsigned_code() || ng_
+             self.libraryController.notice=[NSString stringWithFormat:@"Execution mode not set: %@. Choose one with Execution Mode before starting an app.",source];
+         self.navigation=[[UINavigationController alloc] initWithRootViewController:self.libraryController];
+         self.window.rootViewController=self.navigation;
++        // Brighter Pocket: its one game at once, on its loading screen. Never Tolkara's library or its execution mode
++        // chooser, which ask for choices a player cannot make.
++        [self showStatusScreen];
+         [self.window makeKeyAndVisible];
+-        [self performSelector:@selector(askExecutionModeIfNeeded) withObject:nil afterDelay:0];
++        [self performSelector:@selector(startPocket) withObject:nil afterDelay:0];
+         return;
+     }
+     self.window.rootViewController = [self statusController];
+@@ -243,53 +268,39 @@ static BOOL PreparedFromOutside(void) { return hd_may_run_unsigned_code() || ng_
+     // main-queue block that never returns would wedge the main dispatch queue.
+     [self performSelector:@selector(startGuest) withObject:nil afterDelay:0];
+ }
++// The layer's loading screen (launcher/Pocket/PocketLoadingView.h): the game's name, its step
++// in plain words and a progress bar; this status text, the elapsed time, the startup activity
++// and Diagnostics are under its Details, in development runs only: a player has Share Bug Report.
+ - (UIViewController *)statusController {
+     UIViewController *controller = [UIViewController new];
+-    controller.view.backgroundColor = UIColor.systemBackgroundColor;
+-    self.status = [UILabel new];
+-    self.status.numberOfLines = 0;
+-    self.status.font = [UIFont monospacedSystemFontOfSize:18 weight:UIFontWeightRegular];
+-    self.status.translatesAutoresizingMaskIntoConstraints = NO;
+-    [controller.view addSubview:self.status];
+     self.launchProgress = [TKLaunchProgressView new];
+-    self.launchProgress.translatesAutoresizingMaskIntoConstraints = NO;
+-    [controller.view addSubview:self.launchProgress];
+     self.startupActivity = [TKStartupActivityView new];
+-    self.startupActivity.translatesAutoresizingMaskIntoConstraints = NO;
+-    [controller.view addSubview:self.startupActivity];
+     self.diagnosticsButton=[UIButton buttonWithType:UIButtonTypeSystem];
+     [self.diagnosticsButton setTitle:@"Diagnostics and logs" forState:UIControlStateNormal];
+     [self.diagnosticsButton addTarget:self action:@selector(showDiagnostics) forControlEvents:UIControlEventTouchUpInside];
+-    self.diagnosticsButton.translatesAutoresizingMaskIntoConstraints=NO;
+     self.diagnosticsButton.hidden=YES;
+-    [controller.view addSubview:self.diagnosticsButton];
+-    [NSLayoutConstraint activateConstraints:@[
+-        [self.status.leadingAnchor constraintEqualToAnchor:controller.view.safeAreaLayoutGuide.leadingAnchor constant:32],
+-        [self.status.trailingAnchor constraintEqualToAnchor:controller.view.safeAreaLayoutGuide.trailingAnchor constant:-32],
+-        [self.status.centerYAnchor constraintEqualToAnchor:controller.view.centerYAnchor],
+-        [self.launchProgress.topAnchor constraintEqualToAnchor:self.status.bottomAnchor constant:20],
+-        [self.launchProgress.leadingAnchor constraintEqualToAnchor:self.status.leadingAnchor],
+-        [self.startupActivity.topAnchor constraintEqualToAnchor:self.launchProgress.bottomAnchor constant:12],
+-        [self.startupActivity.leadingAnchor constraintEqualToAnchor:self.status.leadingAnchor],
+-        [self.startupActivity.trailingAnchor constraintEqualToAnchor:self.status.trailingAnchor],
+-        [self.diagnosticsButton.topAnchor constraintEqualToAnchor:self.startupActivity.bottomAnchor constant:24],
+-        [self.diagnosticsButton.centerXAnchor constraintEqualToAnchor:controller.view.centerXAnchor],
+-    ]];
++    self.loading = [[PocketLoadingView alloc] initWithDetails:@[self.launchProgress, self.startupActivity] diagnostics:self.diagnosticsButton];
++    self.status = self.loading.status;
++    if (!self.uiSession) [self.loading offerDetails];
++    controller.view = self.loading;
+     return controller;
+ }
+ // Ends with the status screen in front; the library cannot come back because
+ // this process can no longer start an app.
+ - (void)showStatusScreen {
+-    if (!self.navigation) return;
++    if (!self.navigation || self.loading) return;   // (a plain launch opened with it)
+     UIViewController *controller=[self statusController];
+     controller.navigationItem.hidesBackButton=YES;
+     [self.navigation setNavigationBarHidden:YES animated:NO];
+-    [self.navigation pushViewController:controller animated:YES];
++    [self.navigation pushViewController:controller animated:NO];
+ }
+ - (void)showStartStopped {
+     [self.launchProgress stop];
++    [self.loading showStopped];
+     [self stopStartupActivity];
+-    self.diagnosticsButton.hidden=NO;
++    // Brighter Pocket: Tolkara's Diagnostics (its runtime probes and session-ending tests) only in development
++    // runs; a player has Share Bug Report.
++    self.diagnosticsButton.hidden=self.uiSession;
+     UIApplication.sharedApplication.idleTimerDisabled=NO;
+ }
+ - (void)endSession:(NSString *)reason {
+@@ -328,6 +339,61 @@ static BOOL PreparedFromOutside(void) { return hd_may_run_unsigned_code() || ng_
+ 
+ #pragma mark Library
+ 
++// Brighter Pocket: a plain launch, once the loading screen is up. After the question about a last session that ended
++// badly, if it did, the game starts; without one on the device, Steam and the download come first.
++- (void)startPocket {
++    if (!self.executionMode || !CanStartApps()) {   // the setup recorded no way to run the game, or one this build has not
++        [self stopWith:@"Pocket needs setting up again. Open Brighter Pocket Companion on your %@ and choose Renew Pocket."];
++        return;
++    }
++    __weak AKHostSceneDelegate *weakSelf=self;
++    PocketReportsAskAboutLastTime(self.loading,^{
++        if (![weakSelf startGame]) [weakSelf downloadGame];
++    });
++}
++// The library's one game, as its files on the device add it.
++- (BOOL)startGame {
++    [self.library discover];
++    TKApp *game=self.library.defaultApp;
++    // (from a timer callout, never the main queue: the game's main holds the thread for good)
++    if (game) [self performSelector:@selector(startGame:) withObject:game afterDelay:0];
++    return game != nil;
++}
++- (void)startGame:(TKApp *)game { [self libraryViewController:self.libraryController startApp:game]; }
++// The player signs in to Steam, the game downloads with its progress on the loading screen, and then it starts. Left or
++// cut short, the next opening goes on from what came.
++- (void)downloadGame {
++    // Without an identity to sign the game's code with, nothing downloaded could start: said now, not 1 GB later. The
++    // companion hands it over after the install, so an app opened before that has it at the next opening.
++    if (self.executionMode==TKExecutionModeLocalSigning && !PocketLocalSigningReady()) {
++        [self stopWith:@"Pocket isn't ready yet. Close Pocket and open it again. If it still says this, connect to your %@, open Brighter Pocket Companion and choose Renew Pocket."];
++        return;
++    }
++    UIApplication.sharedApplication.idleTimerDisabled=YES;   // (asleep, iOS would stop the download)
++    self.status.text=@"Signing in to Steam…";
++    __weak AKHostSceneDelegate *weakSelf=self;
++    dispatch_block_t settled=^{
++        AKHostSceneDelegate *strongSelf=weakSelf;
++        if (!strongSelf || [strongSelf startGame]) return;
++        // Put off: offered again here, with no need to close the app.
++        UIApplication.sharedApplication.idleTimerDisabled=NO;
++        strongSelf.status.text=@"Brighter Shores isn't here yet.";
++        UIAlertController *ask=[UIAlertController alertControllerWithTitle:@"Brighter Shores Isn't Here Yet"
++            message:@"Sign in to Steam and Pocket downloads it. What came so far is kept." preferredStyle:UIAlertControllerStyleAlert];
++        [ask addAction:[UIAlertAction actionWithTitle:@"Continue" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
++            (void)action;
++            [weakSelf downloadGame];
++        }]];
++        PocketStyleAlert(ask);
++        [strongSelf.window.rootViewController presentViewController:ask animated:YES completion:nil];
++    };
++    if (!PocketSteamPrepareLaunch(@"brighter-shores",self.window.rootViewController,self.status,settled)) settled();
++}
++// Nothing starts, and why: format names the computer to go back to.
++- (void)stopWith:(NSString *)format {
++    self.status.text=[NSString stringWithFormat:format,PocketCompanionComputer()];
++    [self showStartStopped];
++}
+ // --app=<identifier> selects an app for development runs (the library UUID or
+ // its profile id); otherwise the most recently started one (or a profile app)
+ // is used. Discovery runs first: on a fresh launch nothing has populated the
+@@ -354,6 +420,11 @@ static BOOL PreparedFromOutside(void) { return hd_may_run_unsigned_code() || ng_
+     // Starting an app uses the chosen execution mode. Without one the user
+     // must choose first (not skippable), then the start continues.
+     if (!self.executionMode) { [self chooseExecutionMode:NO forApp:app]; return; }
++    // Brighter Pocket's Steam sign-in and the game's build come first: an update changes the
++    // executable the start hashes and signs (launcher/Pocket).
++    if (PocketSteamPrepareLaunch(app.profile ?: @"", self.window.rootViewController, self.status, ^{
++            [self libraryViewController:controller startApp:app];
++        })) return;
+     NSString *unavailable=nil;
+     if (!TKExecutionModeAvailable(self.executionMode,&unavailable)) { [self alert:@"Execution Mode Unavailable" message:unavailable]; return; }
+     if (self.executionMode==TKExecutionModeLocalSigning) { [self launchLocalSigningApp:app]; return; }
+@@ -383,6 +454,12 @@ static BOOL PreparedFromOutside(void) { return hd_may_run_unsigned_code() || ng_
+     [self changeExecutionMode];
+ }
+ - (void)alert:(NSString *)title message:(NSString *)message {
++    // Over the loading screen (a plain launch went straight to the game): the start stopped there.
++    if (self.loading.window) {
++        self.status.text=[NSString stringWithFormat:@"%@. %@",title,message];
++        [self showStartStopped];
++        return;
++    }
+     UIAlertController *alert=[UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+     [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+     [self.window.rootViewController presentViewController:alert animated:YES completion:nil];
+@@ -436,6 +513,11 @@ static BOOL PreparedFromOutside(void) { return hd_may_run_unsigned_code() || ng_
+             dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{ report(TKCapturedShaderProbeReport(),YES); });
+         }],
+     ]]];
++    [sections addObject:[TKDiagnosticSection sectionWithTitle:@"Steam" footer:@"Brighter Shores signs in to Steam on this device; the sign-in is kept in the keychain." items:@[
++        [TKDiagnostic diagnosticWithTitle:@"Sign out of Steam" detail:@"Forgets the kept sign-in: the next launch asks again." run:^(TKDiagnosticReport report) {
++            report(PocketSteamSignOut(),YES);
++        }],
++    ]]];
+ #if TOLKARA_INTEGRATED_AUTH
+     TKLocalAuthorization *authorization=self.localAuthorization;
+     [sections addObject:[TKDiagnosticSection sectionWithTitle:@"Local launch"
+@@ -540,9 +622,12 @@ static BOOL PreparedFromOutside(void) { return hd_may_run_unsigned_code() || ng_
+     // The container is named after the executable's current SHA-256; hashing
+     // it is slow, so look for the container off the main thread.
+     self.libraryController.navigationItem.prompt=[NSString stringWithFormat:@"Preparing %@…",app.name];
++    self.status.text=self.libraryController.navigationItem.prompt;
+     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+-        NSString *sha=[self.library currentSHA256OfApp:app error:NULL];
+-        NSString *container=TKLocalSigningFindContainer(NSHomeDirectory(),sha);
++        NSString *sha=[self.library currentSHA256OfApp:app error:NULL], *signingProblem=nil;
++        NSString *container=SignedContainer(self.library,app,sha,^{
++            dispatch_async(dispatch_get_main_queue(),^{ self.status.text=[NSString stringWithFormat:@"Signing %@ for this device…",app.name]; });
++        },&signingProblem);
+         dispatch_async(dispatch_get_main_queue(),^{
+             self.libraryController.navigationItem.prompt=nil;
+             if(self.sessionUsed) {
+@@ -551,7 +636,9 @@ static BOOL PreparedFromOutside(void) { return hd_may_run_unsigned_code() || ng_
+             }
+             if(!container) {
+                 PrepareLocalSigningFolder();
+-                [self alert:@"Page Container Needed" message:LocalSigningNeeds(sha?:app.sha256)];
++                [self alert:@"Page Container Needed" message:signingProblem
++                    ? [NSString stringWithFormat:@"%@ could not be signed on this device: %@.",app.name,signingProblem]
++                    : LocalSigningNeeds(sha?:app.sha256)];
+                 return;
+             }
+             [self endSession:[NSString stringWithFormat:@"%@ was started in this session. Close Tolkara in the app switcher and open it again to start an app.",app.name]];
+@@ -608,6 +695,7 @@ static BOOL PreparedFromOutside(void) { return hd_may_run_unsigned_code() || ng_
+     FILE *log=fopen(TKDocumentsPath(@"native-guest.log").fileSystemRepresentation,"w");
+     if (log) { fprintf(log,"[host] native startup refused: %s\n",reason.UTF8String); fclose(log); }
+     self.status.text=reason;
++    [self.loading showStopped];
+ }
+ // Only an unusable --execution-mode stops a diagnostic launch. An invalid
+ // TOLKARA_MODE preselection just means no mode: the launch flags decide.
+@@ -643,12 +731,13 @@ static BOOL PreparedFromOutside(void) { return hd_may_run_unsigned_code() || ng_
+     if (container) { if (![self forceExecutionMode:TKExecutionModeLocalSigning by:@"--signed-image"]) return; }
+     TKApp *app=[self appFromArguments];
+     if (!container && self.executionMode==TKExecutionModeLocalSigning) {
+-        NSString *sha=app ? [self.library currentSHA256OfApp:app error:NULL] : nil;
+-        container=TKLocalSigningFindContainer(NSHomeDirectory(),sha);
++        NSString *sha=app ? [self.library currentSHA256OfApp:app error:NULL] : nil, *signingProblem=nil;
++        container=SignedContainer(self.library,app,sha,nil,&signingProblem);
+         if (!container) {
+             PrepareLocalSigningFolder();
+             // A saved choice or preselection is shared with the interactive app; say how to override it.
+-            NSString *reason=LocalSigningNeeds(sha?:app.sha256);
++            NSString *reason=signingProblem ? [NSString stringWithFormat:@"%@ could not be signed on this device: %@.",app.name,signingProblem]
++                                            : LocalSigningNeeds(sha?:app.sha256);
+             if (![self.executionModeSource isEqualToString:TKExecutionModeSourceArgument])
+                 reason=[reason stringByAppendingFormat:@" (Local signing is the %@ execution mode; pass --execution-mode=developer-service for the debugger path.)",
+                     [self.executionModeSource isEqualToString:TKExecutionModeSourceSaved]?@"saved":@"preselected"];
+@@ -731,6 +820,10 @@ static BOOL PreparedFromOutside(void) { return hd_may_run_unsigned_code() || ng_
+ // Developer-service/debugger path. Callers choose it; this only applies it.
+ - (void)resumeCloudPreparedNativeGame { [self runNativeGame:self.cloudFullStartup app:self.cloudApp container:self.cloudContainer]; }
+ - (void)runNativeGame:(BOOL)fullStartup app:(TKApp *)app container:(NSString *)container {
++    // A game that needs Steam signs in first, then comes back here (launcher/Pocket).
++    if (PocketSteamPrepareLaunch(app.profile ?: @"", self.window.rootViewController, self.status, ^{
++            [self runNativeGame:fullStartup app:app container:container];
++        })) return;
+     if (!self.cloudPrepared && [TKSteamCloudCoordinator configuredProfile:app.profile documents:TKDocumentsPath(@"")]) {
+         if(self.cloudPreparing)return;self.cloudPreparing=YES;
+         self.cloudFullStartup=fullStartup;self.cloudApp=app;self.cloudContainer=container;
+@@ -758,6 +851,8 @@ static BOOL PreparedFromOutside(void) { return hd_may_run_unsigned_code() || ng_
+     dup2(fileno(log), STDERR_FILENO);
+     dup2(fileno(log), STDOUT_FILENO);
+     setvbuf(stdout, NULL, _IOLBF, 0);
++    // The loading screen's bar follows the log's lines from here.
++    [self.loading watchLog:logPath];
+     for (NSString *argument in arguments) if ([argument hasPrefix:@"--probe-run-id="]) fprintf(log,"%s\n",argument.UTF8String);
+     fprintf(log,"[host] execution mode=%s source=%s\n",ModeIdentifier(self.executionMode),self.executionModeSource.UTF8String);
+     NSString *map = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"Guest/libraries.json"];

@@ -3,13 +3,46 @@
 #include <zlib.h>
 
 NSString *const PocketSteamPlayingStateNotification = @"PocketSteamPlayingState";
+NSString *const PocketSteamDeviceName = @"Brighter Pocket";
 NSString *const PocketSteamErrorDomain = @"PocketSteam";
 static const NSTimeInterval PocketSteamWait = 30;
 static const NSTimeInterval PocketSteamServerWait = 10;   // for one server's WebSocket to answer
 static const NSUInteger PocketSteamServersTried = 5;
 static const NSTimeInterval PocketSteamTicketWait = 10;   // for Steam to acknowledge a new ticket
+static const NSTimeInterval PocketSteamPlayingWait = 3;   // for the playing session state after logon
 
 static NSError *PocketError(NSInteger code) { return [NSError errorWithDomain:PocketSteamErrorDomain code:code userInfo:nil]; }
+BOOL PocketSteamFailed(NSError *error, NSInteger code) { return [error.domain isEqualToString:PocketSteamErrorDomain] && error.code == code; }
+BOOL PocketSteamPlaysElsewhere(NSError *error) { return PocketSteamFailed(error, PocketSteamErrorPlayingElsewhere); }
+BOOL PocketSteamAnswered(NSError *error) {
+    return [error.domain isEqualToString:PocketSteamErrorDomain] && error.code < PocketSteamErrorNoServer;
+}
+BOOL PocketSteamInTrouble(NSError *error) {
+    if (!PocketSteamAnswered(error)) return NO;
+    switch ((PocketSteamResult)error.code) {
+    case PocketSteamResultNoConnection: case PocketSteamResultBusy: case PocketSteamResultTimeout:
+    case PocketSteamResultServiceUnavailable: case PocketSteamResultTryAnotherCM: case PocketSteamResultRateLimitExceeded: return YES;
+    default: return NO;
+    }
+}
+BOOL PocketSteamLoginRefused(NSError *error) {
+    return PocketSteamAnswered(error) && pocket_steam_logon_answer((int)error.code) == POCKET_STEAM_LOGON_REFUSED;
+}
+
+static NSMutableOrderedSet<NSString *> *Names(void) {   // under its own lock
+    static NSMutableOrderedSet<NSString *> *names;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ names = [NSMutableOrderedSet orderedSet]; });
+    return names;
+}
+void PocketSteamNoteName(NSString *name) {
+    if (![name isKindOfClass:NSString.class] || !name.length) return;
+    @synchronized (Names()) { [Names() addObject:name]; }
+}
+NSArray<NSString *> *PocketSteamNamesSeen(void) {
+    @synchronized (Names()) { return [Names().array copy]; }
+}
+
 static void PocketRandom(void *buffer, size_t size) { arc4random_buf(buffer, size); }
 static int PocketGunzip(const uint8_t *data, size_t size, uint8_t *output, size_t output_size) {
     z_stream stream = {0};
@@ -34,6 +67,19 @@ static NSString *TroubledServer(NSString *_Nullable set) {
 @interface PocketSteamClient ()
 - (void)sendFrame:(NSData *)frame;
 @end
+
+// A WebSocket ping comes back within seconds.
+static BOOL PocketAnswers(NSURLSessionWebSocketTask *socket, NSTimeInterval seconds, NSError **failure) {
+    dispatch_semaphore_t answered = dispatch_semaphore_create(0);
+    __block NSError *failed = nil;
+    [socket sendPingWithPongReceiveHandler:^(NSError *error) {
+        failed = error;
+        dispatch_semaphore_signal(answered);
+    }];
+    BOOL inTime = !dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)));
+    if (failure) *failure = inTime ? failed : nil;
+    return inTime && !failed;
+}
 
 static void PocketSend(void *context, const uint8_t *frame, size_t size) {
     [(__bridge PocketSteamClient *)context sendFrame:[NSData dataWithBytes:frame length:size]];
@@ -162,13 +208,8 @@ static void PocketSend(void *context, const uint8_t *frame, size_t size) {
         NSURLSessionWebSocketTask *socket = [_urlSession webSocketTaskWithURL:url];
         socket.maximumMessageSize = 16 << 20;
         [socket resume];
-        dispatch_semaphore_t answered = dispatch_semaphore_create(0);
-        __block NSError *pingFailure = nil;
-        [socket sendPingWithPongReceiveHandler:^(NSError *failure) {
-            pingFailure = failure;
-            dispatch_semaphore_signal(answered);
-        }];
-        if (!dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(PocketSteamServerWait * NSEC_PER_SEC))) && !pingFailure) {
+        NSError *pingFailure = nil;
+        if (PocketAnswers(socket, PocketSteamServerWait, &pingFailure)) {
             [_condition lock];
             _failure = nil;
             _socket = socket;
@@ -196,8 +237,7 @@ static void PocketSend(void *context, const uint8_t *frame, size_t size) {
     NSError *failure = nil;
     NSData *reply = [self callOnce:method body:body error:&failure];
     [_condition lock];
-    BOOL dropped = !reply && [failure.domain isEqualToString:PocketSteamErrorDomain] &&
-                   (failure.code == PocketSteamErrorConnection || failure.code == PocketSteamErrorTimedOut) &&
+    BOOL dropped = !reply && (PocketSteamFailed(failure, PocketSteamErrorConnection) || PocketSteamFailed(failure, PocketSteamErrorTimedOut)) &&
                    pocket_steam_status(_session, NULL) != POCKET_STEAM_ONLINE;
     [_condition unlock];
     if (dropped) {
@@ -213,10 +253,8 @@ static void PocketSend(void *context, const uint8_t *frame, size_t size) {
     return reply;
 }
 
-- (NSData *)callOnce:(NSString *)method body:(NSData *)body error:(NSError **)error {
-    [_condition lock];
-    uint64_t job = pocket_steam_call(_session, method.UTF8String, body.bytes, body.length);
-    [_condition unlock];
+// The next reply to a job; nil unless Steam's result is OK.
+- (NSData *)replyTo:(uint64_t)job error:(NSError **)error {
     __block int result = 0;
     __block NSData *reply;
     PocketSteamSession *session = _session;
@@ -231,33 +269,32 @@ static void PocketSend(void *context, const uint8_t *frame, size_t size) {
     return reply;
 }
 
+- (NSData *)callOnce:(NSString *)method body:(NSData *)body error:(NSError **)error {
+    [_condition lock];
+    uint64_t job = pocket_steam_call(_session, method.UTF8String, body.bytes, body.length);
+    [_condition unlock];
+    return [self replyTo:job error:error];
+}
+
 - (NSArray<NSData *> *)request:(uint32_t)message body:(NSData *)body error:(NSError **)error
                          until:(BOOL (^)(NSData *reply))last {
     [_condition lock];
     uint64_t job = pocket_steam_request(_session, message, body.bytes, body.length);
     [_condition unlock];
-    PocketSteamSession *session = _session;
     NSMutableArray<NSData *> *replies = [NSMutableArray array];
     for (;;) {
-        __block int result = 0;
-        __block NSData *reply;
-        if (![self waitUntil:^BOOL {
-                const uint8_t *bytes;
-                size_t size;
-                if (!pocket_steam_reply(session, job, &result, &bytes, &size)) return NO;
-                reply = [NSData dataWithBytes:bytes length:size];
-                return YES;
-            } seconds:PocketSteamWait error:error]) return nil;
-        if (result != POCKET_STEAM_RESULT_OK) { if (error) *error = PocketError(result); return nil; }
+        NSData *reply = [self replyTo:job error:error];
+        if (!reply) return nil;
         [replies addObject:reply];
         if (!last || last(reply)) return replies;
     }
 }
 
 - (BOOL)logOnAccount:(NSString *)account refreshToken:(NSString *)token error:(NSError **)error {
+    PocketSteamNoteName(account);
     [_condition lock];
     pocket_steam_set_login_id(_session, _loginID);
-    pocket_steam_logon(_session, account.UTF8String, token.UTF8String, "Brighter Pocket");
+    pocket_steam_logon(_session, account.UTF8String, token.UTF8String, PocketSteamDeviceName.UTF8String);
     [_condition unlock];
     PocketSteamSession *session = _session;
     if (![self waitUntil:^BOOL { return pocket_steam_status(session, NULL) != POCKET_STEAM_LOGGING_ON; }
@@ -367,6 +404,7 @@ static void PocketSend(void *context, const uint8_t *frame, size_t size) {
     [_condition lock];
     NSString *name = @(pocket_steam_persona_name(_session));
     [_condition unlock];
+    PocketSteamNoteName(name);
     return name;
 }
 
@@ -385,9 +423,9 @@ static void PocketSend(void *context, const uint8_t *frame, size_t size) {
     return playing;
 }
 
-- (BOOL)awaitPlayingState:(NSTimeInterval)seconds {
+- (BOOL)awaitPlayingState {
     PocketSteamSession *session = _session;
-    return [self waitUntil:^BOOL { return pocket_steam_playing_states(session) > 0; } seconds:seconds error:NULL];
+    return [self waitUntil:^BOOL { return pocket_steam_playing_states(session) > 0; } seconds:PocketSteamPlayingWait error:NULL];
 }
 
 - (BOOL)takeOverPlaying:(NSError **)error {
@@ -410,13 +448,7 @@ static void PocketSend(void *context, const uint8_t *frame, size_t size) {
     NSURLSessionWebSocketTask *socket = _socket;
     [_condition unlock];
     if (!socket || !self.online) return NO;
-    dispatch_semaphore_t answered = dispatch_semaphore_create(0);
-    __block NSError *failure = nil;
-    [socket sendPingWithPongReceiveHandler:^(NSError *error) {
-        failure = error;
-        dispatch_semaphore_signal(answered);
-    }];
-    BOOL alive = !dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC))) && !failure;
+    BOOL alive = PocketAnswers(socket, seconds, NULL);
     if (!alive) [self fail:PocketError(PocketSteamErrorTimedOut) socket:socket];
     return alive;
 }

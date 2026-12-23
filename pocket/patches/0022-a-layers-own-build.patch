@@ -1,0 +1,286 @@
+Let a layer build its own app: its name, version and profiles, for a free Apple Account, without the game.
+
+- layer.env: committed defaults a layer ships (Brighter Pocket's is pocket/layer.env), read before local.env by
+  tools/localenv.sh and tools/localenv.py; local.env and the environment still win. Without it nothing changes.
+- TOLKARA_DISPLAY_NAME, the name on the Home Screen (default Tolkara); TOLKARA_APP_VERSION, the app's version (default
+  0.1); TOLKARA_PROFILES, the profiles the app carries, folder names under profiles/ separated by ':' (default all).
+- TOLKARA_SIGNING=personal, for a free Personal Team, which cannot sign the Network Extension (Developer service's
+  tunnel) or extended virtual addressing: TolkaraPersonal is the same app without them, for Local signing only, signed
+  with launcher/Personal.entitlements (the increased memory limit, which Apple's capability table does not list) or,
+  when the team is refused that, launcher/Personal-Plain.entitlements (none).
+- NATIVE_GUEST_SHIMS=PLAN: the adapters are built from the profile's imports.json, what its application imports from
+  each system library, so neither the Mac nor the build needs the application. tools/install.sh takes it when
+  GUEST_EXE is not set; the companion for Windows carries an app built the same way (tools/build_ios.py), and
+  tests/import_plan_check.py holds the file against the client.
+- With Local signing, tools/install.sh gives the app the developer identity it signs with (tools/give_signing_identity.sh),
+  in a file only this install's app can open: POCKET_SIGNING_PASSPHRASE goes into its Info.plist.
+
+Upstream candidate, but for the identity: brand-free, and the platform's own builds come out as before.
+
+--- a/local.env.example
++++ b/local.env.example
+@@ -38,6 +38,10 @@
+ # first launch.
+ # External JIT is not set here: tools/package_ipa.sh preselects it for its own build.
+ #TOLKARA_MODE=
++# Optional: personal for a free Personal Team. Its builds leave out what such a team cannot sign
++# (Developer service's tunnel, extended virtual addressing), run games with Local signing only
++# (TOLKARA_MODE=local-signing), and stop opening after seven days until built again.
++#TOLKARA_SIGNING=
+ # Local signing, optional: a capture of the application's final executable
+ # pages, for applications that rewrite their own code at launch. Tolkara cannot
+ # produce one yet. With several GUEST_EXE entries, give one entry per
+--- a/project.yml
++++ b/project.yml
+@@ -13,9 +13,11 @@
+     # tools/package_ipa.sh passes external-jit), read once into Info.plist.
+     # Empty: the app asks on first launch.
+     TOLKARA_MODE: ${TOLKARA_MODE}
++    # What opens the signing identity the app is given after the install (tools/install.sh, new each time).
++    POCKET_SIGNING_PASSPHRASE: ""
+     CODE_SIGN_STYLE: Automatic
+     CURRENT_PROJECT_VERSION: 1
+-    MARKETING_VERSION: "0.1"
++    MARKETING_VERSION: "${TOLKARA_APP_VERSION}"
+     ENABLE_USER_SCRIPT_SANDBOXING: NO
+     TARGETED_DEVICE_FAMILY: "1,2"
+     CLANG_ENABLE_OBJC_ARC: YES
+@@ -35,6 +37,21 @@
+       shared: true
+       isShown: true
+       orderHint: 0
++  # A free Personal Team's build (tools/install.sh, TOLKARA_SIGNING=personal): the app without the tunnel
++  # extension, built as Tolkara.app with the entitlements a Personal Team can sign (launcher/Personal*.entitlements,
++  # passed by install.sh). Local signing only.
++  TolkaraPersonal:
++    build:
++      targets:
++        TolkaraPersonal: all
++    run:
++      config: Debug
++      executable: TolkaraPersonal
++      debugEnabled: false
++    management:
++      shared: true
++      isShown: false
++      orderHint: 1
+ targetTemplates:
+   AppBase:
+     type: application
+@@ -75,12 +92,23 @@
+ targets:
+   TolkaraDiagnostics:
+     templates: [AppBase]
++  # A free Personal Team's app (TOLKARA_SIGNING=personal, tools/install.sh): Tolkara.app without the tunnel and
++  # its Developer service, the same name, identifier and Home Screen name.
++  TolkaraPersonal:
++    templates: [AppBase]
++    settings:
++      base:
++        PRODUCT_NAME: Tolkara
++        INFOPLIST_KEY_CFBundleDisplayName: ${TOLKARA_DISPLAY_NAME}
++        NATIVE_GUEST_SHIMS: GENERIC
+   Tolkara:
+     templates: [AppBase]
+     sources: [authorization/App, authorization/Diagnostics, authorization/Control, authorization/Storage, authorization/Pairing/PairingWire.swift, authorization/Pairing/PairingIdentity.swift]
+     settings:
+       base:
+         PRODUCT_BUNDLE_IDENTIFIER: $(TOLKARA_BUNDLE_ID)
++        # The Home Screen name: TOLKARA_DISPLAY_NAME (tools/generate.sh; default Tolkara).
++        INFOPLIST_KEY_CFBundleDisplayName: ${TOLKARA_DISPLAY_NAME}
+         # A direct Xcode build gets the generic compatibility libraries;
+         # tools/install.sh passes its own choice. TolkaraDiagnostics, used by
+         # tools/run.sh, keeps none unless one is passed.
+--- a/tools/build_emulated_guest.sh
++++ b/tools/build_emulated_guest.sh
+@@ -33,13 +33,18 @@
+ 
+ # App profiles name known apps and their file layout under Documents; the
+ # launcher adds an app when its files are present. Data only. Every profile in
+-# profiles/ is included; TOLKARA_PROFILE adds (and takes precedence as) your own.
++# profiles/ is included, or only those TOLKARA_PROFILES names (folder names,
++# separated by ':'; a layer's layer.env may set it); TOLKARA_PROFILE adds (and
++# takes precedence as) your own.
+ rm -rf "$OUT/Guest/profile.json" "$OUT/Guest/Profiles"
+ mkdir -p "$OUT/Guest/Profiles"
++SHIPPED=${TOLKARA_PROFILES-$(cd "$ROOT" && . tools/localenv.sh && tolkara_load_env && printf '%s' "${TOLKARA_PROFILES:-}")}
+ for PROFILE in "$ROOT"/profiles/*/profile.json; do
+     [ -f "$PROFILE" ] || continue
++    NAME=$(basename "$(dirname "$PROFILE")")
++    case ":$SHIPPED:" in ::|*":$NAME:"*) ;; *) continue;; esac
+     python3 "$ROOT/tools/check_profile.py" "$PROFILE"
+-    cp "$PROFILE" "$OUT/Guest/Profiles/$(basename "$(dirname "$PROFILE")").json"
++    cp "$PROFILE" "$OUT/Guest/Profiles/$NAME.json"
+ done
+ if [ -z "${TOLKARA_PROFILE:-}" ] && [ -f "$ROOT/local.env" ]; then
+     TOLKARA_PROFILE=$(cd "$ROOT" && . tools/localenv.sh && tolkara_load_env && printf '%s' "${TOLKARA_PROFILE:-}")
+@@ -56,13 +61,23 @@
+ 
+ # Build/sign only our compatibility libraries. The original is never patched.
+ # GENERIC: one adapter per translation/<Framework>/, no executable classified.
++# PLAN: made for the one profile TOLKARA_PROFILES names, from its imports.json (what its application
++# imports, classified before: tools/classify.py's map and surface), with no executable here.
+ # TOLKARA_EXPERIMENTAL_ADAPTERS=<Leaf>[:<Leaf>...] adds the adapters marked
+ # experimental (translation/<Leaf>/experimental); none take part by default.
+-if [ "${NATIVE_GUEST_SHIMS:-NO}" = YES ] || [ "${NATIVE_GUEST_SHIMS:-NO}" = GENERIC ]; then
++if [ "${NATIVE_GUEST_SHIMS:-NO}" = YES ] || [ "${NATIVE_GUEST_SHIMS:-NO}" = GENERIC ] || [ "${NATIVE_GUEST_SHIMS:-NO}" = PLAN ]; then
+     if [ "${PLATFORM_NAME:-iphoneos}" = iphonesimulator ]; then P=iossim; else P=ios; fi
+     W="$ROOT/build/native-$P"; mkdir -p "$W" "$OUT/Frameworks"
+     if [ "$NATIVE_GUEST_SHIMS" = GENERIC ]; then
+         python3 "$ROOT/tools/build_shims.py" "$P" generic "$OUT/Frameworks" "$OUT/Guest/absent.json"
++    elif [ "$NATIVE_GUEST_SHIMS" = PLAN ]; then
++        python3 - "$ROOT/profiles/$SHIPPED/imports.json" "$OUT/Guest/libraries.json" "$W/surface.json" <<'EOF'
++import json, sys
++plan = json.load(open(sys.argv[1]))
++json.dump(plan["libraries"], open(sys.argv[2], "w"))
++json.dump(plan["imports"], open(sys.argv[3], "w"))
++EOF
++        python3 "$ROOT/tools/build_shims.py" "$P" "$W/surface.json" "$OUT/Frameworks"
+     else
+         # Libraries an application bundles (Contents/Frameworks) run as original
+         # code beside it, so their imports need compatibility libraries too.
+--- a/tools/generate.sh
++++ b/tools/generate.sh
+@@ -7,6 +7,10 @@
+ export DEVELOPMENT_TEAM=${DEVELOPMENT_TEAM:-}
+ export TOLKARA_BUNDLE_ID=${TOLKARA_BUNDLE_ID:-local.tolkara.app}
+ export TOLKARA_KEYCHAIN_GROUP=${TOLKARA_KEYCHAIN_GROUP:-local.tolkara.authorization}
++# The app's name on the Home Screen (a layer's layer.env may set its own).
++export TOLKARA_DISPLAY_NAME=${TOLKARA_DISPLAY_NAME:-Tolkara}
++# The app's version, CFBundleShortVersionString (a layer's layer.env may set its own).
++export TOLKARA_APP_VERSION=${TOLKARA_APP_VERSION:-0.1}
+ # Optional execution-mode preselection; empty means the app asks on first launch.
+ export TOLKARA_MODE=${TOLKARA_MODE:-}
+ case "$TOLKARA_MODE" in
+--- a/tools/install.sh
++++ b/tools/install.sh
+@@ -11,10 +11,10 @@
+ . tools/localenv.sh; tolkara_load_env
+ [ -n "${DEVELOPMENT_TEAM:-}" ] || { echo "Set DEVELOPMENT_TEAM in local.env (see local.env.example)."; exit 2; }
+ [ -n "${DEVICE:-}" ] || { echo "Set DEVICE=<iPad UDID> in local.env (xcrun devicectl list devices)."; exit 2; }
+-# A generic build is analysed against no executable at all.
+-SHIMS=${NATIVE_GUEST_SHIMS:-YES}
++# Without an executable the build goes by what the profile says its application imports (PLAN), or by nothing (GENERIC).
+ GUEST_EXE=${GUEST_EXE:-}
+-[ "$SHIMS" = GENERIC ] || [ -n "$GUEST_EXE" ] || { echo "Set GUEST_EXE to the macOS executable you own (several: separate with ':'), or NATIVE_GUEST_SHIMS=GENERIC to build for none. It is analysed, never bundled or modified."; exit 2; }
++SHIMS=${NATIVE_GUEST_SHIMS:-$([ -n "$GUEST_EXE" ] && echo YES || echo PLAN)}
++[ "$SHIMS" != YES ] || [ -n "$GUEST_EXE" ] || { echo "NATIVE_GUEST_SHIMS=YES needs GUEST_EXE, the macOS executable you own (several: separate with ':'). It is analysed, never bundled or modified."; exit 2; }
+ IFS=: read -r -a EXES <<< "$GUEST_EXE"
+ for exe in ${EXES[@]+"${EXES[@]}"}; do [ -f "$exe" ] || { echo "GUEST_EXE entry not found: $exe"; exit 2; }; done
+ case "${TOLKARA_MODE:-}" in
+@@ -27,17 +27,45 @@
+ if [ "${TOLKARA_MODE:-}" = local-signing ] && [ ${#CAPTURES[@]} -gt ${#EXES[@]} ]; then
+     echo "TOLKARA_CAPTURE has more entries than GUEST_EXE (one per executable, separated by ':')."; exit 2
+ fi
++# TOLKARA_SIGNING=personal: a free Personal Team. It cannot sign the tunnel (Developer service) or extended
++# virtual addressing, so the app is built without them and runs games with Local signing only; its signature
++# lasts seven days. Apple's table does not list the increased memory limit, so it is asked for, and left out
++# if the build is refused it.
++SCHEME=Tolkara; ENTITLEMENTS=()
++case "${TOLKARA_SIGNING:-}" in
++    "") ;;
++    personal)
++        [ "${TOLKARA_MODE:-}" = local-signing ] || { echo "A free Personal Team runs games with Local signing only: set TOLKARA_MODE=local-signing."; exit 2; }
++        SCHEME=TolkaraPersonal; ENTITLEMENTS=(CODE_SIGN_ENTITLEMENTS=launcher/Personal.entitlements);;
++    *) echo "TOLKARA_SIGNING must be empty or personal (see local.env.example)."; exit 2;;
++esac
+ BUNDLE=${TOLKARA_BUNDLE_ID:-local.tolkara.app}
+ mkdir -p logs; LOG=logs/install-$(date +%Y%m%d-%H%M%S).log
+ tools/generate.sh
++# What opens the signing identity given to the app below, new each time: in a file rather than on
++# the command line, where any process could read it.
++mkdir -p build/signing-identity
++(umask 077; echo "POCKET_SIGNING_PASSPHRASE = $(openssl rand -hex 24)" > build/signing-identity/passphrase.xcconfig)
+ # NATIVE_GUEST_SHIMS=YES builds and signs only Tolkara's translation libraries
+ # for the API surface those executables import. They stay outside the app.
+-# GENERIC builds one adapter per framework instead, for no executable.
+-xcodebuild -project Tolkara.xcodeproj -scheme Tolkara -destination "platform=iOS,id=$DEVICE" \
+-    -derivedDataPath build/device -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
+-    GUEST_EXE="$GUEST_EXE" NATIVE_GUEST_SHIMS="$SHIMS" TOLKARA_PROFILE="${TOLKARA_PROFILE:-}" TOLKARA_MODE="${TOLKARA_MODE:-}" \
+-    build > "$LOG" 2>&1 \
+-    || { grep -E "error:" "$LOG" | head -20; echo "BUILD FAILED -> $LOG"; exit 1; }
++# PLAN builds them from the profile's imports.json, with no executable;
++# GENERIC builds one adapter per framework instead, for no application.
++build_app() {
++    xcodebuild -project Tolkara.xcodeproj -scheme "$SCHEME" -destination "platform=iOS,id=$DEVICE" \
++        -derivedDataPath build/device -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
++        -xcconfig build/signing-identity/passphrase.xcconfig \
++        GUEST_EXE="$GUEST_EXE" NATIVE_GUEST_SHIMS="$SHIMS" TOLKARA_PROFILE="${TOLKARA_PROFILE:-}" TOLKARA_MODE="${TOLKARA_MODE:-}" \
++        ${ENTITLEMENTS[@]+"${ENTITLEMENTS[@]}"} build > "$LOG" 2>&1
++}
++if ! build_app; then
++    if [ "$SCHEME" = TolkaraPersonal ] && grep -qiE "increased.memory.limit" "$LOG"; then
++        echo "This team cannot sign the increased memory limit; building without it."
++        ENTITLEMENTS=(CODE_SIGN_ENTITLEMENTS=launcher/Personal-Plain.entitlements)
++        build_app || { grep -E "error:" "$LOG" | head -20; echo "BUILD FAILED -> $LOG"; exit 1; }
++    else
++        grep -E "error:" "$LOG" | head -20; echo "BUILD FAILED -> $LOG"; exit 1
++    fi
++fi
+ xcrun devicectl device install app --device "$DEVICE" build/device/Build/Products/Debug-iphoneos/Tolkara.app
+ case "${TOLKARA_MODE:-}" in
+ local-signing)
+@@ -71,7 +99,10 @@
+         sleep 3
+         copy_containers || { echo "PAGE CONTAINER COPY FAILED -> $LOG"; exit 1; }
+     fi
+-    echo "Installed with Local signing and ${#BUILT[@]} page container(s). Nothing to enrol. Next: copy your apps' files (see profiles/).";;
++    # Your developer identity, so the app signs the container for a game it downloads, and for each
++    # update, itself. Without it nothing it downloads could start.
++    tools/give_signing_identity.sh "$DEVICE" "$BUNDLE" "$DEVELOPMENT_TEAM" || { echo "SIGNING KEY NOT GIVEN"; exit 1; }
++    echo "Installed with Local signing and ${#BUILT[@]} page container(s). Open the app: it signs in to Steam and downloads the game.";;
+ developer-service)
+     echo "Installed with Developer service. Next: tools/enroll.sh (once), then copy your apps' files (see profiles/).";;
+ *)
+--- a/tools/localenv.py
++++ b/tools/localenv.py
+@@ -1,7 +1,8 @@
+ """Read builder-specific settings from the ignored local.env (KEY=value lines).
+ 
+-The process environment wins over local.env; both win over the defaults. Keep
+-signing teams, device identifiers and bundle identifiers out of committed files.
++The process environment wins over local.env; both win over a layer's committed
++layer.env (tools/localenv.sh), which wins over the defaults. Keep signing teams,
++device identifiers and bundle identifiers out of committed files.
+ """
+ import os
+ from pathlib import Path
+@@ -12,8 +13,8 @@
+ 
+ def load():
+     values = dict(DEFAULTS)
+-    path = ROOT / 'local.env'
+-    if path.is_file():
++    for path in (ROOT / 'layer.env', ROOT / 'local.env'):
++        if not path.is_file(): continue
+         for line in path.read_text().splitlines():
+             line = line.strip()
+             if not line or line.startswith('#') or '=' not in line: continue
+--- a/tools/localenv.sh
++++ b/tools/localenv.sh
+@@ -1,11 +1,14 @@
+ # Sourced by the shell tools: read the ignored local.env (KEY=value lines).
+ # Settings already in the environment win, as in tools/localenv.py, so
+ # `TOLKARA_MODE=local-signing tools/run.sh sim` works with any local.env.
++# A layer built on Tolkara may ship layer.env, committed defaults for its
++# builds (an app name, say), read first: local.env and the environment win.
+ tolkara_load_env() {
+     local given
+     # Re-export: 'declare -x', as bash lists it, would be local to this function.
+     # POSIX mode lists 'export NAME=' instead; accept both.
+     given=$(export -p | sed -n -E 's/^(declare -x|export) ((DEVELOPMENT_TEAM|TOLKARA_[A-Z_]+|DEVICE|SIMULATOR|GUEST_EXE|NATIVE_GUEST_SHIMS|SIGN_IDENTITY)=)/export \2/p')
++    if [ -f layer.env ]; then set -a; . ./layer.env; set +a; fi
+     if [ -f local.env ]; then set -a; . ./local.env; set +a; fi
+     eval "$given"
+ }
+--- a/tools/package_ipa.sh
++++ b/tools/package_ipa.sh
+@@ -23,7 +23,7 @@
+ xcodebuild -project Tolkara.xcodeproj -target TolkaraDiagnostics -configuration Release \
+     -sdk iphoneos -arch arm64 SYMROOT=build/unsigned NATIVE_GUEST_SHIMS=GENERIC TOLKARA_MODE=external-jit \
+     TOLKARA_SYSTEM_ROOTS="${TOLKARA_SYSTEM_ROOTS:-YES}" \
+-    INFOPLIST_KEY_CFBundleDisplayName=Tolkara \
++    INFOPLIST_KEY_CFBundleDisplayName="$(. tools/localenv.sh; tolkara_load_env; printf '%s' "${TOLKARA_DISPLAY_NAME:-Tolkara}")" \
+     CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+     build > "$LOG" 2>&1 \
+     || { grep -E "error:" "$LOG" | head -20; echo "BUILD FAILED -> $LOG"; exit 1; }

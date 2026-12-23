@@ -2,15 +2,14 @@
 // reads, against the app's own; said in the in-game settings and once a version at the main menu.
 #import "PocketAppUpdates.h"
 #import "PocketCompanion.h"
+#import "PocketInstalledGame.h"
 #import "PocketTheme.h"
 #include <stdatomic.h>
-
-NSString *const PocketAppUpdateDidChangeNotification = @"PocketAppUpdateDidChange";
 
 static NSString *const AppcastURL = @"https://github.com/joenye/brighter-pocket/releases/latest/download/appcast.xml";
 static NSString *const WhatsNewURL = @"https://brighteratlas.com/whats-new?for=pocket";
 static NSString *const ReleaseURL = @"https://api.github.com/repos/joenye/brighter-pocket/releases/tags/v%@";
-static NSString *const ReleasedKey = @"PocketAppReleased";   // this version's release time, "v<version>" -> date
+static NSString *const ReleasedKey = @"PocketAppReleased";   // this version's release time: version -> date
 static NSString *const LatestKey = @"PocketAppLatestVersion", *const HeadlineKey = @"PocketAppLatestHeadline",
                 *const CheckedKey = @"PocketAppLatestChecked", *const ToldKey = @"PocketAppUpdateTold";
 static const NSTimeInterval CheckEvery = 6 * 3600, RequestTimeout = 20;
@@ -34,7 +33,7 @@ static NSComparisonResult CompareVersions(NSString *a, NSString *b) {
     return NSOrderedSame;
 }
 
-__attribute__((visibility("default"), used)) NSString *PocketAppUpdateAvailable(NSString **headline) {
+NSString *PocketAppUpdateAvailable(NSString **headline) {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     NSString *latest = [defaults stringForKey:LatestKey];
     if (!latest.length || CompareVersions(CurrentVersion(), latest) != NSOrderedAscending) return nil;
@@ -61,13 +60,15 @@ static NSDate *Released(void) {
     return [date isKindOfClass:NSDate.class] ? date : nil;
 }
 static void FetchReleased(void) {
+    static _Atomic bool asked;   // this run
     NSString *version = CurrentVersion();
-    if (Released()) return;
+    if (Released() || atomic_exchange(&asked, true)) return;
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithFormat:ReleaseURL, version]]];
     [request setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
     request.timeoutInterval = RequestTimeout;
     [[NSURLSession.sharedSession dataTaskWithRequest:request completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         NSInteger status = [response isKindOfClass:NSHTTPURLResponse.class] ? ((NSHTTPURLResponse *)response).statusCode : 0;
+        if (!status) atomic_store(&asked, false);   // (offline: another time)
         NSDictionary *release = !error && status == 200 && data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL] : nil;
         NSString *published = [release isKindOfClass:NSDictionary.class] ? release[@"published_at"] : nil;
         NSDate *date = [published isKindOfClass:NSString.class] ? [[NSISO8601DateFormatter new] dateFromString:published] : nil;
@@ -90,9 +91,9 @@ void PocketAppUpdatesCheck(void) {
         [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil
                                                     usingBlock:^(__unused NSNotification *note) { PocketAppUpdatesCheck(); }];
     });
-    NSDate *checked = [NSUserDefaults.standardUserDefaults objectForKey:CheckedKey];
-    if ([checked isKindOfClass:NSDate.class] && -checked.timeIntervalSinceNow < CheckEvery) return;
-    CheckNow();
+    FetchReleased();
+    NSDate *checked = PocketAppUpdatesLastChecked();
+    if (!checked || -checked.timeIntervalSinceNow > CheckEvery) CheckNow();
 }
 
 static _Atomic bool checking;
@@ -133,7 +134,6 @@ static void CheckNow(void) {
             atomic_store(&checking, false);
             [NSNotificationCenter.defaultCenter postNotificationName:PocketAppUpdateDidChangeNotification object:nil];
             TellIfNew();
-            FetchReleased();
         });
     }] resume];
 }
@@ -151,9 +151,8 @@ static void TellIfNew(void) {
     [NSUserDefaults.standardUserDefaults setObject:latest forKey:ToldKey];
     UIAlertController *alert = [UIAlertController
         alertControllerWithTitle:[NSString stringWithFormat:@"Brighter Pocket %@ Is Available", latest]
-                         message:PocketGetsGameFromSteam()   // (the companion for Windows does not update itself)
-                                     ? @"To update, get the new Brighter Pocket Companion on your PC and choose Renew Pocket."
-                                     : @"To update, open Brighter Pocket Companion on your Mac and choose Install Pocket."
+                         message:[NSString stringWithFormat:@"To update, get the newest Brighter Pocket Companion on your %@, then choose Renew Pocket.",
+                                                            PocketCompanionComputer()]
                   preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:@"What's New" style:UIAlertActionStyleDefault handler:^(__unused UIAlertAction *action) {
         [UIApplication.sharedApplication openURL:[NSURL URLWithString:WhatsNewURL] options:@{} completionHandler:nil];
@@ -171,20 +170,12 @@ void PocketAppUpdatesGameReady(UIViewController *presenter) {
     TellIfNew();
 }
 
-// The in-game settings' Brighter Pocket section (found with dlsym): the app's version, whether a check is under
+// The in-game settings' Brighter Pocket section: the app's version, whether a check is under
 // way, when the last one answered, and Check for Updates.
-__attribute__((visibility("default"), used)) NSString *PocketAppVersion(void) {
-    NSDate *released = Released();
-    if (!released) return [@"v" stringByAppendingString:CurrentVersion()];
-    NSDateFormatter *format = [NSDateFormatter new];
-    format.locale = [NSLocale localeWithLocaleIdentifier:@"en_US_POSIX"];
-    format.timeZone = [NSTimeZone timeZoneWithAbbreviation:@"UTC"];
-    format.dateFormat = @"dd-MMM-yyyy HH:mm";
-    return [NSString stringWithFormat:@"%@ UTC (v%@)", [format stringFromDate:released], CurrentVersion()];
-}
-__attribute__((visibility("default"), used)) BOOL PocketAppUpdatesChecking(void) { return atomic_load(&checking); }
-__attribute__((visibility("default"), used)) NSDate *PocketAppUpdatesLastChecked(void) {
+NSString *PocketAppVersion(void) { return PocketBuildLabel(Released(), CurrentVersion()); }
+BOOL PocketAppUpdatesChecking(void) { return atomic_load(&checking); }
+NSDate *PocketAppUpdatesLastChecked(void) {
     NSDate *checked = [NSUserDefaults.standardUserDefaults objectForKey:CheckedKey];
     return [checked isKindOfClass:NSDate.class] ? checked : nil;
 }
-__attribute__((visibility("default"), used)) void PocketAppUpdatesCheckNow(void) { CheckNow(); }
+void PocketAppUpdatesCheckNow(void) { CheckNow(); }

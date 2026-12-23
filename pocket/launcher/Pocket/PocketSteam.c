@@ -303,6 +303,15 @@ static uint8_t *copy(const uint8_t *data, size_t size) {
     return out;
 }
 
+// The oldest token, which is the caller's to free now.
+static uint8_t *take_token(PocketSteamSession *s, size_t *size) {
+    uint8_t *token = s->tokens[0];
+    if (size) *size = s->token_sizes[0];
+    s->token_count--;
+    memmove(s->tokens, s->tokens + 1, s->token_count * sizeof *s->tokens);
+    memmove(s->token_sizes, s->token_sizes + 1, s->token_count * sizeof *s->token_sizes);
+    return token;
+}
 static void receive_tokens(PocketSteamSession *s, const uint8_t *body, size_t size) {
     const uint8_t *position = body, *end = body + size;
     PocketField field;
@@ -310,23 +319,13 @@ static void receive_tokens(PocketSteamSession *s, const uint8_t *body, size_t si
     if (s->max_tokens > MAX_TOKENS) s->max_tokens = MAX_TOKENS;
     while (pocket_proto_next(&position, end, &field) == 1) {
         if (field.field != 2 || field.wire != 2) continue;
-        if (s->token_count == MAX_TOKENS) {   // keep the newest
-            free(s->tokens[0]);
-            memmove(s->tokens, s->tokens + 1, (MAX_TOKENS - 1) * sizeof *s->tokens);
-            memmove(s->token_sizes, s->token_sizes + 1, (MAX_TOKENS - 1) * sizeof *s->token_sizes);
-            s->token_count--;
-        }
+        if (s->token_count == MAX_TOKENS) free(take_token(s, NULL));   // keep the newest
         uint8_t *token = copy(field.data, field.size);
         if (!token) continue;
         s->tokens[s->token_count] = token;
         s->token_sizes[s->token_count++] = field.size;
     }
-    while (s->token_count > s->max_tokens) {   // Steam says how many to keep: drop the oldest
-        free(s->tokens[0]);
-        memmove(s->tokens, s->tokens + 1, (s->token_count - 1) * sizeof *s->tokens);
-        memmove(s->token_sizes, s->token_sizes + 1, (s->token_count - 1) * sizeof *s->token_sizes);
-        s->token_count--;
-    }
+    while (s->token_count > s->max_tokens) free(take_token(s, NULL));   // Steam says how many to keep: drop the oldest
 }
 
 static void receive_reply(PocketSteamSession *s, uint64_t job, int result, const uint8_t *body, size_t size) {
@@ -556,11 +555,8 @@ int pocket_steam_web_ticket(PocketSteamSession *s, uint32_t app_id, const char *
         s->ticket_count--;
     }
     // The session part: [token size][game connect token][24][1][type][8 random][time][sequence].
-    uint8_t *token = s->tokens[0];
-    size_t token_size = s->token_sizes[0];
-    memmove(s->tokens, s->tokens + 1, (s->token_count - 1) * sizeof *s->tokens);
-    memmove(s->token_sizes, s->token_sizes + 1, (s->token_count - 1) * sizeof *s->token_sizes);
-    s->token_count--;
+    size_t token_size = 0;
+    uint8_t *token = take_token(s, &token_size);
     PocketProto session = {0};
     uint8_t addresses[8];
     s->random(addresses, sizeof addresses);
@@ -637,6 +633,3 @@ void pocket_steam_cancel_ticket(PocketSteamSession *s, uint32_t crc) {
     }
 }
 
-void pocket_steam_register_tickets(PocketSteamSession *s) {
-    if (s->ticket_count) send_auth_list(s);
-}

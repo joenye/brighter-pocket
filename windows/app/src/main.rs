@@ -11,6 +11,7 @@ use pocket_setup::device::{self, Devices};
 use pocket_setup::install::{self, Stage};
 use pocket_setup::limit::{self, Pulse, STALLED};
 use pocket_setup::record::{Installed, Record, RecordFile, now};
+use pocket_setup::words::{PhoneStep, WORDS};
 use pocket_setup::{Problem, Step, update};
 use rootcause::Report;
 use serde::Serialize;
@@ -96,7 +97,8 @@ struct Start {
     version: String,
     email: Option<String>,
     server: &'static str,
-    installed: std::collections::BTreeMap<String, Shown>,
+    installed: Everywhere,
+    on_the_phone: &'static [PhoneStep],
 }
 
 /// The window opened, or was loaded again: whatever the page before it was in the middle of asking
@@ -105,7 +107,13 @@ struct Start {
 fn start(companion: State<'_, Companion>) -> Start {
     cancel(companion.clone());
     let record = companion.record.read();
-    Start { version: companion.app.version.clone(), email: record.email.clone(), server: account::ANISETTE_SERVER, installed: shown(&record) }
+    Start {
+        version: companion.app.version.clone(),
+        email: record.email.clone(),
+        server: account::ANISETTE_SERVER,
+        installed: shown(&record),
+        on_the_phone: &WORDS.on_the_phone,
+    }
 }
 
 type Everywhere = std::collections::BTreeMap<String, Shown>;
@@ -289,7 +297,7 @@ fn open(app: AppHandle, page: &str) {
         "apple-account" => "https://account.apple.com",
         "guide" => "https://github.com/joenye/brighter-pocket/blob/main/docs/windows.md",
         "discord" => "https://discord.gg/XQeGGaBexH",
-        "releases" => "https://github.com/joenye/brighter-pocket/releases/latest",
+        "releases" => update::LATEST,
         _ => return,
     };
     let _ = app.opener().open_url(url, None::<&str>);

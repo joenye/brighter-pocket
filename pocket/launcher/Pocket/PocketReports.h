@@ -6,6 +6,7 @@
 // - The loading screen, when the game could not start, and the Steam sign-in's and the updates' problems.
 // - After Pocket closed unexpectedly (a crash, or iOS ending it in front of the player): asked at the next opening.
 #import <UIKit/UIKit.h>
+#import "PocketByName.h"
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -21,8 +22,9 @@ FOUNDATION_EXPORT void PocketReportsNote(NSString *text);
 // Main thread, before the game starts: if the last session ended badly, the loading screen says so and offers a bug report,
 // and then runs as the player chooses Play. At once when there is nothing to say.
 FOUNDATION_EXPORT void PocketReportsAskAboutLastTime(PocketLoadingView *screen, dispatch_block_t then);
-// Main thread: the share sheet with a new report. source: what was tapped (an iPad points at it). Found by name from the
-// in-game settings.
-FOUNDATION_EXPORT void PocketShareReport(UIViewController *presenter, UIView *_Nullable source);
+// Main thread: the share sheet with a new report. source: what was tapped (an iPad points at it).
+POCKET_BY_NAME void PocketShareReport(UIViewController *presenter, UIView *_Nullable source);
+// The same as a button on a page.
+FOUNDATION_EXPORT UIButton *PocketShareReportButton(void);
 
 NS_ASSUME_NONNULL_END

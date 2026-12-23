@@ -9,22 +9,20 @@ use rand::{RngCore, rngs::OsRng};
 use rootcause::{option_ext::OptionExt, prelude::*};
 
 /// Info.plist: the passphrase of the signing identity that follows the install over the cable
-/// (identity.rs). Pocket reads it at its first start (launcher/Pocket/PocketLocalSigning.m).
+/// (identity.rs). Pocket reads it at its next start (launcher/Pocket/PocketLocalSigning.m).
 pub const PASSPHRASE_KEY: &str = "PocketSigningIdentityPassphrase";
-/// Info.plist: which companion the app names in its own text ("PC"), and that it gets the game
-/// from Steam itself. Set by tools/build_ios.py; an .ipa without them is not for this companion.
+/// Info.plist: which companion the app names in its own text ("PC"). Set by tools/build_ios.py; an
+/// .ipa without it is not for this companion.
 pub const COMPUTER_KEY: &str = "PocketCompanionComputer";
-pub const FROM_STEAM_KEY: &str = "PocketGameFromSteam";
 
 /// What the carried app says of itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppInfo {
     pub version: String,
     pub bundle_id: String,
-    pub name: String,
 }
 
-/// A new passphrase: 24 random bytes in hex, as the Mac's tools/give_signing_identity.sh makes.
+/// A new passphrase: 24 random bytes in hex, as tools/install.sh makes on a Mac.
 pub fn passphrase() -> String {
     let mut bytes = [0u8; 24];
     OsRng.fill_bytes(&mut bytes);
@@ -52,14 +50,10 @@ fn is_main_plist(name: &str) -> bool {
 
 fn info(plist: &plist::Dictionary) -> Result<AppInfo, Report> {
     let text = |key: &str| plist.get(key).and_then(plist::Value::as_string).map(str::to_owned);
-    if text(COMPUTER_KEY).is_none() || plist.get(FROM_STEAM_KEY).and_then(plist::Value::as_boolean) != Some(true) {
+    if text(COMPUTER_KEY).is_none() {
         bail!("the Pocket app was not built for this companion");
     }
-    Ok(AppInfo {
-        version: text("CFBundleShortVersionString").ok_or_report()?,
-        bundle_id: text("CFBundleIdentifier").ok_or_report()?,
-        name: text("CFBundleDisplayName").or_else(|| text("CFBundleName")).unwrap_or_else(|| "Pocket".into()),
-    })
+    Ok(AppInfo { version: text("CFBundleShortVersionString").ok_or_report()?, bundle_id: text("CFBundleIdentifier").ok_or_report()? })
 }
 
 /// Unpacks the app into `folder` (emptied first) with the passphrase in its Info.plist, ready to
@@ -104,11 +98,7 @@ pub struct Provision {
     pub free: bool,
 }
 
-pub fn provision(app: &Path) -> Result<Provision, Report> {
-    read_provision(&fs::read(app.join("embedded.mobileprovision")).context("the signed app has no provisioning profile")?)
-}
-
-fn read_provision(profile: &[u8]) -> Result<Provision, Report> {
+pub fn provision(profile: &[u8]) -> Result<Provision, Report> {
     let plist = profile_plist(profile)?;
     let expires = plist.get("ExpirationDate").and_then(plist::Value::as_date).ok_or_report()?;
     let expires = std::time::SystemTime::from(expires).duration_since(std::time::UNIX_EPOCH)?.as_secs();
@@ -146,15 +136,11 @@ pub(crate) mod tests {
 
     pub(crate) fn ipa(change: impl FnOnce(&mut plist::Dictionary), extra: &[(&str, &[u8])]) -> Vec<u8> {
         let mut plist = plist::Dictionary::new();
-        for (key, value) in [
-            ("CFBundleIdentifier", "com.brighteratlas.pocket"),
-            ("CFBundleShortVersionString", "1.2.3"),
-            ("CFBundleDisplayName", "Pocket"),
-            (COMPUTER_KEY, "PC"),
-        ] {
+        for (key, value) in
+            [("CFBundleIdentifier", "com.brighteratlas.pocket"), ("CFBundleShortVersionString", "1.2.3"), (COMPUTER_KEY, "PC")]
+        {
             plist.insert(key.into(), value.into());
         }
-        plist.insert(FROM_STEAM_KEY.into(), true.into());
         change(&mut plist);
         let mut data = Vec::new();
         plist::to_writer_binary(&mut data, &plist).unwrap();
@@ -172,7 +158,7 @@ pub(crate) mod tests {
     #[test]
     fn reads_what_the_app_says() {
         let info = inspect(&ipa(|_| (), &[("Payload/BrighterPocket.app/Guest/Info.plist", b"not this one")])).unwrap();
-        assert_eq!(info, AppInfo { version: "1.2.3".into(), bundle_id: "com.brighteratlas.pocket".into(), name: "Pocket".into() });
+        assert_eq!(info, AppInfo { version: "1.2.3".into(), bundle_id: "com.brighteratlas.pocket".into() });
     }
 
     #[test]
@@ -181,15 +167,6 @@ pub(crate) mod tests {
             inspect(&ipa(
                 |p| {
                     p.remove(COMPUTER_KEY);
-                },
-                &[]
-            ))
-            .is_err()
-        );
-        assert!(
-            inspect(&ipa(
-                |p| {
-                    p.insert(FROM_STEAM_KEY.into(), false.into());
                 },
                 &[]
             ))
@@ -232,8 +209,8 @@ pub(crate) mod tests {
             );
             [b"\x30\x82cms".as_slice(), xml.as_bytes(), b"\x00signature"].concat()
         };
-        assert_eq!(read_provision(&profile("<key>LocalProvision</key><true/>")).unwrap(), Provision { expires: 1_798_624_800, free: true });
-        assert!(!read_provision(&profile("")).unwrap().free);
-        assert!(read_provision(b"nothing here").is_err());
+        assert_eq!(provision(&profile("<key>LocalProvision</key><true/>")).unwrap(), Provision { expires: 1_798_624_800, free: true });
+        assert!(!provision(&profile("")).unwrap().free);
+        assert!(provision(b"nothing here").is_err());
     }
 }

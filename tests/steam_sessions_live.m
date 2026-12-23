@@ -55,7 +55,7 @@ int main(int argc, const char **argv) {
             return 1;
         }
         Say(name, @"logged on");
-        BOOL heard = [client awaitPlayingState:3];
+        BOOL heard = [client awaitPlayingState];
         uint32_t app = 0;
         BOOL elsewhere = [client playingElsewhere:&app];
         Say(name, [NSString stringWithFormat:@"after 3 s: playing state %@, playing elsewhere %@ (app %u)",

@@ -3,7 +3,6 @@
 // fields, a waiting row, and the step's action, with Share Bug Report under it when something failed
 // (PocketReports.h) and a small line for support under the last.
 #import "PocketSignInViewController.h"
-#import "PocketCompanion.h"
 #import "PocketGameUpdates.h"
 #import "PocketReports.h"
 #import "PocketTheme.h"
@@ -19,12 +18,22 @@ typedef NS_ENUM(NSInteger, StepSection) { SectionInfo, SectionFields, SectionWai
 @property(nonatomic, nullable) UIBarButtonItem *primary;   // Sign In, Continue: enabled once the fields are filled in
 @property(nonatomic) BOOL busy;
 @property(nonatomic) BOOL failed;   // something went wrong that a report can explain
+// One way on, a button; the step waits once it is tapped.
+- (void)offer:(NSString *)title handler:(dispatch_block_t)handler;
 @end
 
 @implementation PocketSignInStep
 - (instancetype)init {
     if ((self = [super initWithStyle:UITableViewStyleInsetGrouped])) _fields = @[];
     return self;
+}
+- (void)offer:(NSString *)title handler:(dispatch_block_t)handler {
+    self.actionTitle = title;
+    __weak PocketSignInStep *weakSelf = self;
+    self.action = ^{
+        [weakSelf setBusy:YES];
+        handler();
+    };
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -257,7 +266,7 @@ typedef NS_ENUM(NSInteger, StepSection) { SectionInfo, SectionFields, SectionWai
     [self showPassword:NO];
 
     PocketSignInStep *step = [PocketSignInStep new];
-    step.message = PocketGetsGameFromSteam() && !PocketGameOnDevice()
+    step.message = !PocketGameOnDevice()
         ? @"Sign in with the Steam account that has Brighter Shores. The game then downloads to this device, about 1 GB."
         : @"Brighter Shores plays with your Steam account. Sign in to play online.";
     step.problem = problem;
@@ -313,13 +322,18 @@ typedef NS_ENUM(NSInteger, StepSection) { SectionInfo, SectionFields, SectionWai
     step.back = back;
 }
 
-- (void)showWaiting:(NSString *)title text:(NSString *)text {
-    PocketSignInStep *step = [PocketSignInStep new];
-    step.waiting = text;
+// A step with nothing to type, in place of whatever was there.
+- (void)showAlone:(PocketSignInStep *)step title:(NSString *)title {
     _account = _password = _code = nil;
     _accountStep = nil;
     [self.view endEditing:YES];
     [self show:step title:title pushed:NO];
+}
+
+- (void)showWaiting:(NSString *)title text:(NSString *)text {
+    PocketSignInStep *step = [PocketSignInStep new];
+    step.waiting = text;
+    [self showAlone:step title:title];
 }
 
 - (void)showProblem:(NSString *)title message:(NSString *)message detail:(NSString *)detail
@@ -329,31 +343,15 @@ typedef NS_ENUM(NSInteger, StepSection) { SectionInfo, SectionFields, SectionWai
     step.detail = detail;
     step.failed = YES;
     PocketReportsNote([NSString stringWithFormat:@"%@. %@ %@", title, message, detail ?: @""]);
-    step.actionTitle = action;
-    __weak PocketSignInStep *weakStep = step;
-    step.action = ^{
-        [weakStep setBusy:YES];
-        handler();
-    };
-    _account = _password = _code = nil;
-    _accountStep = nil;
-    [self.view endEditing:YES];
-    [self show:step title:title pushed:NO];
+    [step offer:action handler:handler];
+    [self showAlone:step title:title];
 }
 
 - (void)showChoice:(NSString *)title message:(NSString *)message action:(NSString *)action handler:(dispatch_block_t)handler {
     PocketSignInStep *step = [PocketSignInStep new];
     step.message = message;
-    step.actionTitle = action;
-    __weak PocketSignInStep *weakStep = step;
-    step.action = ^{
-        [weakStep setBusy:YES];
-        handler();
-    };
-    _account = _password = _code = nil;
-    _accountStep = nil;
-    [self.view endEditing:YES];
-    [self show:step title:title pushed:NO];
+    [step offer:action handler:handler];
+    [self showAlone:step title:title];
 }
 
 - (void)setBusy:(BOOL)busy {

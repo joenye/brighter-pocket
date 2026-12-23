@@ -75,10 +75,10 @@ async fn run(session: &mut Session, device: &device::Device, ipa: &[u8], work: &
         }
         signed => signed?,
     };
-    let provision = bundle::provision(&app)?;
+    let profile = std::fs::read(app.join("embedded.mobileprovision")).context("the signed app has no provisioning profile")?;
+    let provision = bundle::provision(&profile)?;
     let signed: plist::Dictionary = plist::from_file(app.join("Info.plist"))?;
     let bundle_id = signed.get("CFBundleIdentifier").and_then(plist::Value::as_string).ok_or_report()?.to_owned();
-    let profile = std::fs::read(app.join("embedded.mobileprovision"))?;
     // Before the copy: an account that cannot give it fails with nothing changed on the device.
     let identity = Identity::of(session, &profile, &passphrase).await?;
 

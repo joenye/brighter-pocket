@@ -4,8 +4,8 @@ Brighter Pocket is a layer on [Tolkara](https://github.com/tolkara/tolkara), the
 runs unmodified arm64 macOS applications on iOS (its own `platform/docs/ARCHITECTURE.md`
 explains the loader, the API translation and the three ways to get executable memory). The
 layer adds what Brighter Shores needs and Tolkara lacks, and nothing that changes the game: the
-client's file is copied byte for byte, its SHA-256 checked before and after, and the device
-loads it as data. Every difference from a Mac sits around it, in three places: adapters that
+client's files are Steam's, each part checked against Steam's checksums as it downloads, and the
+device loads them as data. Every difference from a Mac sits around it, in three places: adapters that
 answer the client's macOS imports with iOS, the launcher that starts it, and patches to
 Tolkara's own sources and tools.
 
@@ -26,50 +26,52 @@ flowchart TB
 
 `platform/` is Tolkara at the commit in `pocket/platform.lock`, byte for byte.
 `tools/prepare.py` copies it to `build/platform`, applies `pocket/patches/*.patch` in order and
-copies in the files `pocket/overlay.map` lists, refusing to go on when a patch no longer applies,
-an added file collides with one upstream now has, or a layer file is missing from the map. The
+copies in the files and folders `pocket/overlay.map` lists (a folder entry covers every file in it; one of
+ours can take the place of a whole folder of Tolkara's), refusing to go on when a patch no longer applies,
+an added file collides with one upstream now has, or a layer file is not covered by the map. The
 platform's own scripts and `tools/build_ios.py` then build from `build/platform` as if the layer
 were part of Tolkara.
 
 |change|kind|why|
 |---|---|---|
 |`translation/libsteam_api/`|new adapter|the client exits unless Steam initialises; Valve's library needs a Steam client. It lends the game the app's own Steam session|
-|`launcher/Pocket/` + patch 0005|launcher addition + patch|signs in to Steam on the device (no Steam client on a phone) and keeps the game at Steam's build|
-|patch 0028 (`launcher/App/main.m`)|patch|opening the app starts the game: no library to tap through; the sign-in and the update come before the start hashes the executable|
+|`launcher/Pocket/` + patch 0005 (`launcher/App/main.m`)|launcher addition + patch|opening the app starts the game, with no library to tap through; the app signs in to Steam on the device (no Steam client on a phone), downloads the game and keeps it at Steam's build, before the start hashes the executable|
 |`translation/libSystem.B/`|new adapter|the folder-walk guard (`ContainerPaths.c`): the sandbox refuses the folders above the app's, which the client opens on its way to its save folder|
 |`translation/AppKit/PocketCompat.m`|added to Tolkara's AppKit adapter|NSPasteboard, NSWorkspace, named cursors, `imageRepWithData:`, `CAMetalLayer displaySyncEnabled`|
-|`translation/AppKit/PocketSettings.m` + patches 0010 to 0013|added to Tolkara's AppKit adapter + patches|the in-game settings: a button beside the on-screen controls, frame rate, performance overlay, orientation, safe-area border, input, the Steam session's state (below)|
+|`translation/AppKit/PocketSettings.m`, `PocketSettingsPanel.m`, `PocketScreenButtons.m`, `PocketPerformance.m` + patches 0010 to 0013|added to Tolkara's AppKit adapter + patches|the in-game settings: a button beside the on-screen controls, frame rate, performance overlay, orientation, safe-area border, input, the Steam session's state (below)|
 |patch 0025 (`translation/AppKit/TouchTrackpad.c`, `TouchControls.m`, `AppKit.m`)|patch|touch input: double-tap to right-click and a speed for the touch cursor, pinch to zoom in either input, and no middle click from three fingers, which switch between touch and cursor (below)|
 |patches 0026 (Info.plists), 0050 (`translation/AudioToolbox/Output.m`, `translation/CoreAudio/Hardware.m`)|patches|the game keeps running in the background while its sound plays, so switching apps keeps its sessions; its sound mixes with other apps' and starts again after a call|
 |`translation/Metal/BackgroundMetal.m` + patch 0047|added to Tolkara's Metal adapter + patch|stops background GPU commits iOS refuses (`MTLCommandBufferErrorNotPermitted`), preserves and replays background blit uploads on foreground, and delivers `windowDidChangeOcclusionState:`|
-|`launcher/Pocket/PocketLoadingView.m`, `PocketSignInViewController.m` + patch 0027|layer files + patch|the layer's own screens, iOS's own controls in the project's dark colours: the loading screen with the game's name, its step in plain words and a progress bar from the runtime log's lines, the Steam sign-in as a form sheet (account and password, a Steam Guard code or an approval pushed over it, a problem with its way on), and the in-game settings as a sheet like the Settings app's|
-|`launcher/Pocket/PocketTheme.h`, `PocketReports.m`, `PocketReportText.m` + patch 0049|layer files + patch|one look for every screen, dark always, the launcher's technical views in development runs only; and the bug report a player can share (below)|
+|`launcher/Pocket/PocketLoadingView.m`, `PocketSignInViewController.m` + patch 0005|layer files + patch|the layer's own screens, iOS's own controls in the project's dark colours: the loading screen with the game's name, its step in plain words and a progress bar from the runtime log's lines, the Steam sign-in as a form sheet (account and password, a Steam Guard code or an approval pushed over it, a problem with its way on), and the in-game settings as a sheet like the Settings app's|
+|`launcher/Pocket/PocketTheme.h`, `PocketReports.m`, `PocketReportText.m` + patch 0005|layer files + patch|one look for every screen, dark always, the launcher's technical views in development runs only; and the bug report a player can share (below)|
 |`translation/Metal/LegacyMetal.h` + patch 0003|helper + patch|the client's 536 shader libraries are AIR 1.8, which the on-device rewrap refused|
 |patch 0004 (`tools/translate_metallib.py`)|patch|the Mac fallback for a refused shader library could not read AIR 1.x libraries either|
 |patch 0001 (`tools/classify.py`)|patch|lets an adapter stand in for a library the application carries|
 |patch 0002 (`tools/classify.py`)|patch|AudioToolbox's re-exported private framework made real functions look missing, and stubbed them|
 |patches 0006 to 0008|patches|`classify.py` finds the SDK of whichever Xcode is selected; shader translations for the iOS Simulator, whose Metal runs no desktop AIR|
 |patches 0009, 0043 (`tools/build_signed_container.py`)|patches|Local signing for this client, its container signed under the app's bundle identifier (below)|
-|`launcher/Pocket/PocketLocalSigning.m`, `tools/give_signing_identity.sh` + patches 0014, 0024|launcher addition, tool + patches|the app signs a new game build's page container itself (below)|
-|`management/`, `layer.env` + patches 0020 to 0023, 0034, 0035, 0037 to 0041, 0051|companion + patches|Tolkara Management made into Brighter Pocket Companion ([README](../README.md#set-up)), with its own updates (Sparkle) and What's New ([releasing.md](releasing.md)); the app "Pocket" on the Home Screen and Brighter Pocket in its own text, carrying only this game's profile, and the companion set up for this game alone|
-|`profiles/brighter-shores/`|profile|names the game and its layout in Documents; `install.py` stages and copies it|
+|`launcher/Pocket/PocketLocalSigning.m`, `tools/give_signing_identity.sh` + patches 0014, 0022|launcher addition, tool + patches|the app signs the page container of each game build itself (below)|
+|`layer.env`, `launcher/Personal/` + patch 0022|layer files + patch|the app "Pocket" on the Home Screen, with its own version, carrying only this game's profile; a build for a free Apple Account; and builds without the game, from the profile's `imports.json`|
+|`management/`, `companion/` + patch 0020|a folder of ours in place of Tolkara's + patch|Brighter Pocket Companion for macOS ([README](../README.md#from-macos)), which began as Tolkara Management and is set up for this game alone, with its own updates (Sparkle) and What's New ([releasing.md](releasing.md)). `companion/words.json` holds the words it shares with the one for Windows ([windows.md](windows.md)): the steps to do on the phone, and what each known failure says|
+|`profiles/brighter-shores/`|profile|names the game and its layout in Documents, and (`imports.json`) what the client imports from each system library|
 
 The patches carry their reasons. Most are brand-free and could go upstream; 0005 and the
 companion's name this game.
 
 ## Steam
 
-The client links `@loader_path/libsteam_api.dylib`. The staged copy leaves Valve's file out, so
+The client links `@loader_path/libsteam_api.dylib`. The download leaves Valve's file out, so
 the loader finds no carried library of that name and opens the adapter instead: by its leaf name
 in a generic build (`Frameworks/aklibsteam_api.dylib`), through the library map in a build made
 for the client (patch 0001 maps it). The adapter implements the eight flat functions the client
 imports and the four interfaces it asks for, every slot filled (`docs/client-analysis.md`,
 "Steam"). It opens no connection itself.
 
-The account and its tickets come from the app. Opening the app starts the game (patch 0028:
-Tolkara's library shows only when there is no game to start); before it starts, the launcher
-calls `launcher/Pocket/PocketSteamLaunch.m` (patch 0005), which signs in to Steam the way the
-Steam client does, over a WebSocket to one of Steam's connection managers (`*.steamserver.net`):
+The account and its tickets come from the app. Opening the app starts the game; before it starts, the
+launcher calls `launcher/Pocket/PocketSteamLaunch.m` (patch 0005), which signs in to Steam the way the
+Steam client does, over a WebSocket to one of Steam's connection managers (`*.steamserver.net`). The
+kept login is `PocketSteamLogin.m`'s, the session lent to the game `PocketSteamSession.m`'s, and its
+tickets and the question about another device `PocketSteamPlaying.m`'s:
 
 ```mermaid
 sequenceDiagram
@@ -97,7 +99,8 @@ signs in (or if they choose not to), the bridge has no account and the adapter a
 Steam that is running but offline; the bridge is asked on every call, so a sign-in while the
 game runs reaches it at once.
 
-The game starts as soon as it can. With a kept login the sign-in takes a second or two; with
+The game starts as soon as it can. A device without the game asks for the sign-in first, to download it.
+After that, with a kept login the sign-in takes a second or two; with
 none, the game starts offline and the sign-in is offered over its main menu, a few seconds
 after its window comes up (`PocketSteamGameReady`, from the in-game settings; Not Now leaves it
 to the settings). A kept login Steam no longer accepts does the same, saying why; a refusal is
@@ -146,33 +149,32 @@ right while the game runs (`PocketSteamSignInAgain`).
 
 ## Updates
 
-Brighter Pocket itself is built and installed from the player's Mac, so it cannot update
+Brighter Pocket itself is installed from the player's computer, so it cannot update
 itself; it says when it should (`launcher/Pocket/PocketAppUpdates.m`). At launch, and as it
 comes back after six hours, it reads the appcast the companion reads (GitHub's latest release),
-and when that names a newer version the in-game settings show an Update section (Brighter
-Pocket Companion, then Install Pocket) and a blue dot on the gear, and a popup says it once a
+and when that names a newer version the in-game settings show an Update section (the newest
+Brighter Pocket Companion, then Renew Pocket) and a blue dot on the gear, and a popup says it once a
 version at the main menu. The settings' Brighter Pocket section, under the game's builds, shows
 the version and Check for Updates, which checks at once. The request carries nothing of the player.
 
-The app keeps the game at Steam's build itself, as the Steam client would, with no Mac
+The app downloads the game and keeps it at Steam's build itself, as the Steam client would, with no computer
 (`launcher/Pocket/PocketDepot.m` for Steam's content system, `PocketInstalledGame.m` for the
 files, `PocketGameUpdates.m` for the service and its screens):
 
 1. Steam's app info (PICS: an access token, then the product info, or its HTTP copy) names the
-   chosen branch's build, when Steam published it, and the macOS depot's manifest. A branch
-   that has gone falls back to the public one; one with a password is not offered.
+   public branch's build, when Steam published it, and the macOS depot's manifest.
 2. The build on the device is recorded (`Library/Application Support/Updates/installed.json`)
-   with its executable's SHA-1. A game copied from the Mac is told by comparing that SHA-1 with
-   the manifest's.
+   with its executable's SHA-1. One without a record (a game the companion copied, before 1.0.0) is told
+   by comparing that SHA-1 with the manifest's.
 3. A different build is fetched into a staging folder: the manifest (by its request code, from
    the content servers Steam lists), decrypted with the depot key; each file whose chunks match
    the build on the device is cloned (APFS, no space used), the rest is put together from chunks
    the device has and chunks downloaded (eight at once, AES, then zstd or LZMA), each chunk's
    SHA-1 checked. Free space is checked first; a fetch cut short (network, the app sent away)
-   resumes. Valve's `libsteam_api.dylib` is left out, as the copy from the Mac leaves it.
+   resumes. Valve's `libsteam_api.dylib` is left out.
 4. A complete build takes the game's place before the game starts, never while it runs; the
-   one before is kept until the game's window comes up with the new one. A new build that has
-   not started by its second try is offered back ("Go Back"), and is not fetched again until
+   last one that started is kept until the game's window comes up with the new one. A new build that
+   has not started by its second try is offered back ("Go Back"), and is not fetched again until
    Steam has another.
 
 When: each time the app opens, signed in, before the game starts. Steam answering within 12 s,
@@ -196,27 +198,8 @@ game's own version from its `Info.plist`, as `11-Nov-2026 15:19 UTC (v0.104.2)`
 What older builds leave goes once a new one has started: the build before, staged builds no
 newer than the one on the device, and the page containers (`Documents/LocalSigning/<SHA-256>.dylib`)
 of executables no longer on it. A download uses Steam's content servers over HTTPS and the
-app's own session: other devices on the account are not signed out. The code signing is the
-same as for a copied build: the app signs the new executable's pages the first time it starts.
-
-## Usage counts
-
-`launcher/Pocket/PocketAnalytics.m` sends anonymous counts to Umami Cloud
-(`POST https://gateway.umami.is/api/send`), to the brighteratlas.com website there, under the
-hostname `app.brighteratlas.com`: one JSON event per count, as Umami's own tracker sends from a
-page, with the language, the screen in points and a User-Agent shaped as an iOS web view's
-(the real iPhone or iPad and iOS version, then `BrighterPocket/<version>`), so Umami's bot
-filter takes it and reads the device from it. The events: `app-open` (version, device, iOS
-major version), `app-signin-shown`, `app-signin-later` (Not Now), `app-signin` (result `ok`,
-`failed` or `cancelled`; guard `none`, `email`, `app` or `code`; on failure the EResult or a
-short word) for a sign-in with an account and password, `app-signout`, `app-game-start` (the
-game's window up), `app-game-update` (the check before the start: `ok`, `failed` or `none`) and
-`app-renew-warning` (whole days left). A field is a short string, a number or a Boolean, and
-nothing else goes: never the Steam account, its ID, a token or password, an email, the
-device's name, a path or anything of the game. The request is fire and forget on an
-ephemeral session (no cookies, a 10 s timeout); a failure is dropped. Off when the player
-turns off Anonymous Usage Counts (`PocketAnonymousUsageCounts`, on by default), in the iOS
-Simulator, with `POCKET_NO_ANALYTICS=1` in the environment, or under a test runner.
+app's own session: other devices on the account are not signed out. The app signs each new
+executable's pages the first time it starts.
 
 ## Bug reports
 
@@ -248,12 +231,14 @@ emulated"). Any other `opendir` is the system's. The client's network calls are 
 A gear button sits beside Tolkara's on-screen keyboard and trackpad buttons (at their place
 when they are off; bottom right unless the player chooses another corner) and opens a sheet, an inset grouped list as the
 Settings app shows in the project's colours (`PocketTheme.h`). Each choice is kept in the app's `NSUserDefaults`
-and takes effect at once, while the game runs:
+and takes effect at once, while the game runs. The settings are in the AppKit adapter, an image of its own
+that is loaded without the launcher too (the emulator), so they find what they use of the launcher by name
+(`PocketByName.h`):
 
 |setting|key|default|how|
 |---|---|---|---|
 |Steam|(the session)|-|who is signed in, or what is wrong and what happens next; Sign in to Steam (again). A dot on the gear (yellow: reconnecting or a warning, red: unreachable or a sign-in needed) and a short notice at the top show changes while the sheet is closed|
-|Brighter Shores, Brighter Pocket|`PocketSteamBranch`|`public`|each its version as the site writes releases ("17-Nov-2026 15:22 UTC (v0.104.3)") and Check for Updates, with when the last check answered ("You are already up to date" for a moment after one asked for). Brighter Pocket's also has Works Until, the day its signature ends|
+|Brighter Shores, Brighter Pocket|-|-|each its version as the site writes releases ("17-Nov-2026 15:22 UTC (v0.104.3)") and Check for Updates, with when the last check answered ("You are already up to date" for a moment after one asked for). Brighter Pocket's also has Works Until, the day its signature ends|
 |Performance overlay|`PocketPerformanceOverlay`|off|top left of the game: presented frames a second and the frame time, from the drawables' presentation times; the target (the cap, or the screen's maximum), the rate the game's own presents ask for, the longest gap, the GPU time of a frame and the longest wait for a drawable (what holds the rate back: the GPU, or the display)|
 |Frame rate|`PocketFrameRate`|0, Max|Max is the screen's own rate (`maximumFramesPerSecond`, 120 with ProMotion); below it, the steady rates down to 30 (120: 80, 60, 40, 30; 60: 30). A cap lengthens the minimum duration of the game's `presentDrawable:afterMinimumDuration:`; a present that asks for more keeps its own. A display link asks Core Animation for the target rate: without it a ProMotion screen stayed at 60 Hz (13 ms waits for a drawable against 0.7 ms of GPU)|
 |Resolution|`PocketResolution`|1 (the screen's)|the game drawn at the screen's resolution or 80, 60 or 50 percent of it, each shown in pixels (patch 0046): it is told a window and a screen that much smaller and its picture is stretched to fill the screen, touches scaled to match; smoother and lighter on the battery, softer. Its interface stays the same share of the screen: it sizes it to its window|
@@ -265,7 +250,6 @@ and takes effect at once, while the game runs:
 |On-screen buttons|`PocketButtonsHidden`|shown on iPhone, hidden on iPad|a small handle beside them folds the gear and Tolkara's keyboard and trackpad buttons away, and brings them back|
 |Button position|`PocketButtonsCorner`|`bottomRight`|the corner the on-screen buttons sit in: `bottomRight`, `bottomLeft`, `topRight` or `topLeft`. The keyboard's button is at the corner, the handle furthest from it, its chevron pointing into the corner to fold them away. At the bottom they keep above the keyboard; at the top, below the safe area's top and clear of the rounded corner. With them at the top, the Steam notice shows at the bottom; at the top left, the performance overlay moves to the top right|
 |Button layout|`PocketButtonsVertical`|off (Horizontal)|a row, or a column (Vertical); patch 0032 lets Tolkara's two buttons stack and swap ends|
-|Anonymous usage counts|`PocketAnonymousUsageCounts`|on|the app's counts to Umami (above, "Usage counts"); off sends nothing. The switch reads and sets it through the launcher's `PocketAnalyticsEnabled` and `PocketAnalyticsSetEnabled`, found with dlsym|
 |Help|-|-|Share Bug Report (below, "Bug reports") and the Discord's link|
 
 The cursor takes the shape the game asks for: the named cursors it sets (a pointing hand over
@@ -274,13 +258,14 @@ touch cursor and a connected mouse's pointer alike.
 
 Patch 0010 makes the game window's controller view a black root with Tolkara's game view
 (`AKHostView`) inside it, where `PocketSettings.m` constrains it to the safe area or the whole
-screen and adds the button, the overlay and the sheet. Patch 0011 makes Tolkara's
+screen and adds the buttons (`PocketScreenButtons.m`), the overlay (`PocketPerformance.m`) and the
+sheet (`PocketSettingsPanel.m`). Patch 0011 makes Tolkara's
 presentation hooks (`translation/Metal/Presentation.m`, until then behind `--measure-native`)
 install for every game: they time each presented drawable and apply the cap, and
 `AKPresentationPacing` hands both to the settings. Patch 0012 lets the game's window take the
 orientations its controller answers while the launcher keeps Info.plist's (landscape on
 iPhone); patch 0013 sets `CADisableMinimumFrameDurationOnPhone`, without which an iPhone
-presents at 60 Hz at most. For development, `--open-settings` opens the sheet (`--open-builds`, Builds; `--open-about`, About) when the game's
+presents at 60 Hz at most. For development, `--open-settings` opens the sheet (`--open-about`, at About) when the game's
 window appears, and `--settings-demo` then closes it and changes each setting in turn over the game, three seconds apart;
 `tools/run_simulator.py --offline` plays offline at once, to reach them without Steam.
 
@@ -290,16 +275,15 @@ iOS runs only signed code, and the client's code is the Mac's. Tolkara has three
 that; the client never makes its own code writable, so all three apply:
 
 - **Local signing** (the default here): a page container, a signed copy of the client's own
-  `__TEXT` pages, signed with the user's developer certificate. The Mac makes the first one
-  with `codesign` (`tools/build_signed_container.py`; `pocket/patches/0009` lets it take this
-  client's chained fixups and `__init_offsets`, after checking that no fixup lands in
-  `__TEXT`). The app makes one itself for a build that has none
-  (`launcher/Pocket/PocketLocalSigning.m`, patch 0024): the same container, byte for byte
-  (`tests/run.sh` compares them), signed by Tolkara's own signer (`tools/sign_guest_local.m`,
+  `__TEXT` pages, signed with the user's developer certificate. The app makes one for each game
+  build the first time it starts (`launcher/Pocket/PocketLocalSigning.m`), after checking that no
+  fixup lands in `__TEXT`. It is the container `tools/build_signed_container.py` makes on the Mac with
+  `codesign`, byte for byte (`tests/run.sh` compares them; `pocket/patches/0009` lets that tool take
+  this client's chained fixups and `__init_offsets`), signed by Tolkara's own signer (`tools/sign_guest_local.m`,
   Security and CommonCrypto only; patch 0014 lets it run inside an app) with the identity
   `tools/give_signing_identity.sh` gave the app once: a PKCS#12 file under a random passphrase
-  that reaches the app only as a launch argument, kept in the app's keychain, the file deleted.
-  So a game update needs no Mac to sign it. The key then lives in the app's keychain, which the
+  that is in the installed app's Info.plist, the key kept in the app's keychain, the file deleted.
+  So neither the first start nor a game update needs a computer to sign it. The key then lives in the app's keychain, which the
   game's own code, running in the same process, could read as it could the Steam token; the
   tools give it again when the Mac's certificate changes (its SHA-1 differs from the note the
   app keeps). The device maps those pages as ordinary

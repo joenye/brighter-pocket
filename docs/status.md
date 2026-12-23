@@ -10,7 +10,7 @@ and plays: the macOS client, unchanged, through Tolkara and this layer.
 |iPhone19,4 (iPhone Duo: an inner 2853x2007 and an outer 2034x1398 screen)|iOS 27.2 (24B91020)|Developer service|Memory prepared in about 22 s; the app signs in to Steam on the device (account name, password, Steam Guard), then the game starts, all 500 distinct shader libraries are built by the iPhone's own Metal compiler (none rejected), the game renders at 60 fps on both screens, signs in to its servers with a Steam web API ticket made by the app's session, and plays. 2026-11-12.|
 |same|same|**Local signing**|No tunnel and no wait: the runtime matches the Mac-built container to the executable (3,236 pages), maps them read and execute, runs the initializers and `main`; the game reaches its title screen, signed in to Steam, and is played in the world. 2026-11-13.|
 |same|same|**Local signing, signed on the device**|With the Mac's container removed, the app builds and signs the container itself with the identity `tools/give_signing_identity.sh` gave it (`[signing] page container ... built and signed on the device: 3236 __TEXT pages`); iOS loads it (`dlopen ok`, `signed suffix remap result=0`) and the game starts. 2026-11-13.|
-|same|same|Local signing, 13 November, later|Opening the app starts the game (patch 0028): the loading screen, "Checking for updates…", then the title screen, no library; the notice "Brighter Shores is up to date"; Settings › Brighter Shores › Builds reads `11-Nov-2026 15:19 UTC (v0.104.2) · Up to date`, signed in as the account. The launcher's screens and the game turn with the phone (the game upright on the outer screen at 120 fps), the on-screen buttons reach the screen's edge, and the loading screen is centred on the whole width. 2026-11-13.|
+|same|same|Local signing, 13 November, later|Opening the app starts the game: the loading screen, "Checking for updates…", then the title screen, no library; the notice "Brighter Shores is up to date"; the settings read `11-Nov-2026 15:19 UTC (v0.104.2) · Up to date`, signed in as the account. The launcher's screens and the game turn with the phone (the game upright on the outer screen at 120 fps), the on-screen buttons reach the screen's edge, and the loading screen is centred on the whole width. 2026-11-13.|
 |iPhone 14 Pro Max (a player's own build, with a free Apple Account)|iOS 27.0.1|**Local signing, a free Personal Team**|With 0.9.0 the app installed and opened, and the game stopped while starting: iOS refused the Mac-built page container (`code signature invalid ... (errno=1)` from dyld), then signed as `tolkara.page-container`, which a free account's profile does not match. With 0.9.1, which signs it under the app's bundle identifier (patch 0043, docs/architecture.md), the player reported it working. 2026-11-15.|
 |iPhone19,4 (iPhone Duo)|iOS 27.2|Local signing|**Another device playing**: with Brighter Shores open on a PC through the Steam client, the app asks; Play Here ends the game on the PC (`CMsgClientKickPlayingSession`), and the game starts here signed in and logs in to its servers. Started again on the PC, it ends this session (LoggedInElsewhere); the app signs in again within the keepalive and waits, not playing, and the game's next login asks again (Not Now left the PC playing). No sign-in to Steam asked. 2026-11-19.|
 |iPhone19,4 (iPhone Duo)|iOS 27.2.1|Local signing|**Background Metal guard** (patch 0047, `BackgroundMetal.m`): switching to another app and back in Brighter Shores v0.106.0 keeps room and entity graphics loaded instead of dropping background blit uploads. 2026-12-07.|
@@ -36,7 +36,7 @@ Seen on the iPhone Duo:
 
 |what|evidence|
 |---|---|
-|The macOS client is copied unchanged from the Mac's Steam install (or downloaded from Steam's content servers)|`tools/fetch_client.py`; the executable's SHA-256 in `client/*/.complete`, checked again by the copy helper before and after staging|
+|The macOS client is copied unchanged from the Mac's Steam install (or downloaded from Steam's content servers)|`tools/fetch_client.py`; the executable's SHA-256 in `client/*/.complete`, checked again before and after staging (`tools/stage_client.py`)|
 |Every import has a provider on iOS (SDK 27.2, Tolkara's and this layer's adapters)|`tools/analyze_client.py`: 232 imports, 0 unprovided|
 |Tolkara's loader places the staged client: no carried library, all 65,108 fixups applied, all 8 Steam imports bound to the Steam library's arm64 exports|`tests/loader_test.c`, cross-checked pointer by pointer against `tools/macho.py` by `tests/loader_check.py`: 0 differences|
 |The Steam library behaves as the client's C++ calls expect (vtable slots, callback objects), offline and with the app's session behind its bridge|`tests/steam_test.cpp`, ASan and UBSan|
@@ -50,13 +50,20 @@ Seen on the iPhone Duo:
 |**Local signing runs the client**: in the iOS Simulator the runtime matches the container to the executable (header and load commands identical), maps its 3,236 signed pages read and execute, runs the five initializers and `main`, and the game reaches its title screen signed in to Steam|`tools/run_simulator.py --local-signing` (`[signed-image] container matches the guest`), screenshot|
 |**The game draws in the iOS Simulator**: Brighter Shores' title screen, signed in to Steam, with shader libraries translated for the simulator (patches 0007, 0008), through Metal's validation layer (without it the simulator's Metal fails the first frame)|`tools/run_simulator.py`, screenshot (iPad Pro 13-inch)|
 |**The in-game settings, in the game**: the gear beside the on-screen controls and its sheet; the performance overlay (frames a second, frame time, target, worst frame); the frame-rate cap (30 fps capped reads 30 fps and 33.4 ms, 60 reads 60 and 16.7 ms); portrait; the safe-area border on and off; hiding the on-screen controls; each kept across launches|Brighter Shores in the iPhone Duo simulator (`tools/run_simulator.py`, `--settings-demo` and preset settings), screenshots|
-|**The layer's screens in iOS's own style** (patch 0027): the loading screen's bar following the runtime log while the game starts, and the count it reached kept for the next start; the Steam sign-in form sheet; the in-game settings sheet|`tools/run_simulator.py` (`--no-steam`; `--offline --launcher-arg=--open-settings`) on the iPhone Duo simulator, screenshots|
-|**The dark screens, bug reports and three fingers** (patches 0049, 0050, 0025; 1.0.0): the loading screen, a failed start, the question after a crash, the share sheet and its file (both sessions' logs, no account, path or token in it), the settings and the Steam sign-in, both ways up and with larger text; three fingers switching touch and cursor with no click reaching the game; the sound starting again after an interruption|by hand, with made-up touches, in the iPhone Duo and an iPhone Pro simulator (iOS 27.2), screenshots; `tests/reports_test.m`, `tests/trackpad_test.c`|
-|**Game updates without the Mac** (`PocketDepot.m`, `PocketInstalledGame.m`): against Steam itself, the public branch's build and manifest read from PICS; the whole macOS depot (930 MB) fetched from Steam's content servers in 54 s, every chunk decrypted, decompressed (zstd) and checked, identical to the Steam install; the same build fetched reusing the installed one in 2 s; an update put in place, a failed start offered back, going back, and the build before removed once the new one starts|`tests/depot_live.py` (by hand, as the account in `STEAM_USER`)|
-|Brighter Pocket Companion builds from this repository and finds the game in Steam's library by itself|`tools/make_companion.sh --dmg`; its Brighter Shores page|
+|**The layer's screens in iOS's own style** (patch 0005): the loading screen's bar following the runtime log while the game starts, and the count it reached kept for the next start; the Steam sign-in form sheet; the in-game settings sheet|`tools/run_simulator.py` (`--no-steam`; `--offline --launcher-arg=--open-settings`) on the iPhone Duo simulator, screenshots|
+|**The dark screens, bug reports and three fingers** (patches 0005, 0050, 0025; 1.0.0): the loading screen, a failed start, the question after a crash, the share sheet and its file (both sessions' logs, no account, path or token in it), the settings and the Steam sign-in, both ways up and with larger text; three fingers switching touch and cursor with no click reaching the game; the sound starting again after an interruption|by hand, with made-up touches, in the iPhone Duo and an iPhone Pro simulator (iOS 27.2), screenshots; `tests/reports_test.m`, `tests/trackpad_test.c`|
+|**Game updates without the Mac** (`PocketDepot.m`, `PocketInstalledGame.m`): against Steam itself, the public branch's build and manifest read from PICS; the whole macOS depot (930 MB) fetched from Steam's content servers in 54 s, every chunk decrypted, decompressed (zstd) and checked, identical to the Steam install; the same build fetched reusing the installed one in 2 s; an update put in place, a failed start offered back, going back, and the build before removed once the new one starts|`tests/depot_live.py` (by hand, as the account in `STEAM_USER`); the same steps without the network, and an update over one that never started, `tests/installed_game_test.m`|
+|**A first start with no game on the device** (1.0.0, the app the companion for Windows carries, Local signing): signed in to Steam, build 27442963 (v0.106.4, about 1,010 MB) downloaded and put in place in three minutes, its code signed by the app, and the game at its title screen signed in to Steam, with nothing tapped or restarted|the iPhone Duo simulator (iOS 27.2), its log and screenshots, 23 December|
+|Brighter Pocket Companion builds from this repository, and builds Pocket without the game (1.0.0)|`tools/make_companion.sh`; `tools/install.sh`'s build step|
 
 ## Not verified yet
 
+- **A first setup from the Mac without the game there** (1.0.0): the companion no longer copies the game, so
+  the app downloads it from Steam and signs its code itself before the first start, as one set up from
+  Windows does. Each part has run on a device or in the simulator (signing on the iPhone Duo with a paid
+  account, 13 November, above; the download and the first start in the simulator), but not one after the
+  other on a phone, and the signing not yet with a free account (below). A phone set up before 1.0.0 keeps
+  its game when renewed.
 - **A setup from Windows on a real iPhone or iPad** (1.0.0, docs/windows.md): nobody has yet signed in to
   Apple with the companion for Windows and installed Pocket with it. Tested instead: its own tests, as a
   Windows program too; its window, with the answers made up; Apple's own reader opening the identity it hands
@@ -65,11 +72,11 @@ Seen on the iPhone Duo:
   starting it. Left to a first device: Apple accepting the sign-in, the copy over USB from Windows, and iOS
   accepting the game's code signed on the phone with a certificate named "iPhone Developer" (next entry, for a
   free account).
-- **A free Personal Team's build past its start** (patch 0031; a player's result is in the
+- **A free Personal Team's build past its start** (patch 0022; a player's result is in the
   table above): the game's memory without the paid capabilities is not measured, and the app
   signing a container itself with a free account's identity, as a game update on the phone
   needs, is not confirmed, nor is its removing one iOS refuses (patch 0043).
-- **The companion's release and update path** (patch 0034, `.github/workflows/release.yml`):
+- **The companion's release and update path** (`.github/workflows/release.yml`):
   an unsigned trial (`tools/release/release.sh --unsigned`) builds the DMG, the appcast and the
   notes, and a build with a public key starts Sparkle and checks at launch. Release 0.9.0
   (2026-11-14) was built by the workflow on GitHub: its DMG is signed with the Developer ID,
@@ -77,7 +84,7 @@ Seen on the iPhone Duo:
   (`gh attestation verify`), and its appcast's EdDSA signature verifies against the app's
   `SUPublicEDKey`. Release 0.9.1 (2026-11-15), built the same way, is the first offered as an
   update; an update installed by the companion itself has not been recorded yet.
-- **"Pocket" on a device's Home Screen** (`TOLKARA_DISPLAY_NAME`, patch 0035): the .ipa and the
+- **"Pocket" on a device's Home Screen** (`TOLKARA_DISPLAY_NAME`, patch 0022): the .ipa and the
   Xcode project carry it, and the app's own text keeps "Brighter Pocket"; not installed on a
   device yet. A phone with the earlier "Brighter Pocket" build keeps its data (same bundle ID).
 - **A real update on the device**: no new build has come from Steam since; the download, the
@@ -86,9 +93,8 @@ Seen on the iPhone Duo:
 - **Another device taking over, said at once, and Play Here in the settings** (0.9.2), and the
   warning clearing the moment the other device stops: seen in the iOS Simulator against Steam
   (`tests/steam_sessions_live.py` as the other device); not on a device yet.
-- **A first install, and no Tolkara screens for players** (0.9.5, patches 0044, 0045): the wait for
-  the game while it copies, its start once copied, and no Diagnostics where a start stops, seen in
-  the iOS Simulator; not on a device yet. The "set up again" message (no execution mode recorded)
+- **No Tolkara screens for players** (0.9.5): no Diagnostics where a start stops, seen in the iOS
+  Simulator; not on a device yet. The "set up again" message (no execution mode recorded)
   is not reached in the simulator, which always has one.
 - **Resolution** (0.9.6, patch 0046): on the iPhone Duo, Joe, 2026-11-19: 50 percent draws the game softer, its
   interface the same size, taps where they land; whether it saves battery or frames there is not measured (the

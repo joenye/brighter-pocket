@@ -51,8 +51,6 @@ companion for Windows was read for what goes wrong with Apple's sign-in and Deve
 code was copied from it.
 
 Nothing from Brighter Shores is in this repository or in the app: each user's own copy of the
-game, installed through their own Steam account, is copied unchanged from their Mac to their
-device (`tools/fetch_client.py`, `pocket/profiles/brighter-shores/install.py`), or downloaded
-unchanged from Steam by the app, signed in as them. Brighter Shores
+game is downloaded unchanged from Steam by the app, signed in as them. Brighter Shores
 is a trademark of Fen Research Ltd. This project is not affiliated with or endorsed by Fen
 Research, Valve or Apple.

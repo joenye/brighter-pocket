@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Brighter Pocket Companion's own Info.plist keys (pocket/patches/0034), merged with the
+<!-- Brighter Pocket Companion's own Info.plist keys, merged with the
      ones Xcode generates: Sparkle's. The feed is the appcast on the latest GitHub release;
      the public key comes from the build (tools/make_companion.sh, from
      tools/release/sparkle-public-key.txt), and without it updates are off. Checks run on

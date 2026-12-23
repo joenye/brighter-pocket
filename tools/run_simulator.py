@@ -5,11 +5,11 @@ usage: tools/run_simulator.py [--no-build] [--simulator NAME] [--seconds N] [--n
                               [--launcher-arg ARG]... [--env NAME=VALUE]...
 
 Builds the app for the simulator (tools/build_ios.py --simulator --for-client), boots the
-simulator (SIMULATOR in local.env, default an iPad Pro 13-inch (M5)) and opens Simulator.app,
-installs the app, copies the staged client into its Documents (Valve's libsteam_api.dylib
-left out, as on a device), and starts Brighter Shores with --native-startup (External JIT:
-the simulator is a Mac process, so the memory it maps executes without a JIT enabler). The
-console goes to build/simulator/<time>/console.log and to this terminal; Ctrl-C (or
+simulator (SIMULATOR in local.env, default an iPad Pro 13-inch (M5)), shows it (Xcode 27 in its
+Device Hub, older ones in Simulator.app), installs the app, copies the staged client into its
+Documents (Valve's libsteam_api.dylib left out, as on a device), and starts Brighter Shores with
+--native-startup (External JIT: the simulator is a Mac process, so the memory it maps executes
+without a JIT enabler). The console goes to build/simulator/<time>/console.log and to this terminal; Ctrl-C (or
 --seconds) ends the run, with a screenshot and the runtime's own log beside it.
 
 Steam: the app signs in with the refresh token DepotDownloader remembers for STEAM_USER (its
@@ -41,7 +41,6 @@ runtime matches to the executable before it maps those pages. The executable is 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import shutil
@@ -49,7 +48,6 @@ import signal
 import subprocess
 import sys
 import time
-import zlib
 from datetime import datetime
 from pathlib import Path
 
@@ -57,11 +55,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_ios  # noqa: E402
 import common  # noqa: E402
 import stage_client  # noqa: E402
+import steam_login  # noqa: E402
 import translate_shaders  # noqa: E402
 
 DEFAULT_SIMULATOR = "iPad Pro 13-inch (M5)"
 PROFILE = "brighter-shores"
-ISOLATED_STORAGE = Path.home() / "Library/Application Support/IsolatedStorage"
 
 
 def simctl(*args: str, check: bool = True, capture: bool = True, timeout: float = 300) -> str:
@@ -86,58 +84,6 @@ def stop_app(udid: str, bundle: str) -> None:
         simctl("shutdown", udid, check=False, timeout=120)
         simctl("boot", udid, check=False)
         simctl("bootstatus", udid, "-b")
-
-
-# --- DepotDownloader's remembered login -------------------------------------------------------
-def fields(data: bytes) -> list[tuple[int, bytes]]:
-    """The length-delimited fields of a protobuf message, stopping at a wire type other than 0 or 2."""
-    out, i = [], 0
-
-    def varint() -> int:
-        nonlocal i
-        value, shift = 0, 0
-        while True:
-            byte = data[i]
-            i += 1
-            value |= (byte & 127) << shift
-            shift += 7
-            if byte < 128:
-                return value
-    try:
-        while i < len(data):
-            key = varint()
-            if key & 7 == 2:
-                size = varint()
-                out.append((key >> 3, data[i:i + size]))
-                i += size
-            elif key & 7 == 0:
-                varint()
-            else:
-                break
-    except IndexError:
-        pass
-    return out
-
-
-def saved_refresh_token(account: str) -> str:
-    """account.config is deflated protobuf-net; its field 4 is the LoginTokens map (account name
-    -> refresh token). The newest file naming the account wins (as emulator/src/steam.rs reads it)."""
-    newest: tuple[float, str] | None = None
-    for path in ISOLATED_STORAGE.glob("*/*/*/AssemFiles/account.config"):
-        try:
-            plain = zlib.decompress(path.read_bytes(), -15)
-        except (OSError, zlib.error):
-            continue
-        for number, entry in fields(plain):
-            pair = dict(fields(entry)) if number == 4 else {}
-            if pair.get(1) == account.encode() and pair.get(2):
-                modified = path.stat().st_mtime
-                if newest is None or modified > newest[0]:
-                    newest = (modified, pair[2].decode())
-    if newest is None:
-        raise SystemExit(f"DepotDownloader remembers no login for {account} under {ISOLATED_STORAGE} "
-                         "(or run with --no-steam and sign in on the app's screens)")
-    return newest[1]
 
 
 # --- the simulator ------------------------------------------------------------------------------
@@ -175,14 +121,11 @@ def screenshots(udid: str, run: Path) -> None:
 
 def copy_client(container: Path) -> None:
     stage = common.BUILD / "stage"
-    install = stage_client.installer()
-    app = common.client_app()
-    stage_client.check_executable(app / common.BUNDLE_EXECUTABLE)
-    install.stage(app, stage)
-    documents = container / "Documents"
-    documents.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["rsync", "-a", "--delete", f"{stage / install.FOLDER}/", f"{documents / install.FOLDER}/"], check=True)
-    print(f"client copied to {documents / install.FOLDER}")
+    stage_client.stage(common.client_app(), stage)
+    destination = container / "Documents" / stage_client.FOLDER
+    destination.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["rsync", "-a", "--delete", f"{stage / stage_client.FOLDER}/", f"{destination}/"], check=True)
+    print(f"client copied to {destination}")
 
 
 def copy_shaders(container: Path) -> None:
@@ -203,7 +146,7 @@ def copy_page_container(container: Path) -> None:
     __TEXT, pocket/patches/0009), here for the simulator and signed ad hoc, in
     Documents/LocalSigning/<SHA-256 of the executable>.dylib."""
     executable = common.client_app() / common.BUNDLE_EXECUTABLE
-    digest = hashlib.sha256(executable.read_bytes()).hexdigest()
+    digest = common.sha256(executable)
     output = common.BUILD / "signed-image-simulator" / f"{digest}.dylib"
     tree = common.BUILD / "platform"
     result = subprocess.run([sys.executable, "tools/build_signed_container.py", "--guest", str(executable),
@@ -236,15 +179,12 @@ def main() -> None:
     if args.offline:
         environment["POCKET_STEAM_OFFLINE"] = "1"
     elif not args.no_steam:
-        account = common.setting("STEAM_USER")
-        if not account:
-            raise SystemExit("set STEAM_USER in local.env, or run with --no-steam")
-        environment.update({"POCKET_STEAM_ACCOUNT": account, "POCKET_STEAM_REFRESH_TOKEN": saved_refresh_token(account)})
+        environment.update(steam_login.environment())
 
     app = common.BUILD / "ios-simulator/Payload/BrighterPocket.app"
     if not args.no_build:
         client = common.client_app() / common.BUNDLE_EXECUTABLE
-        app = build_ios.build(None, common.setting("TOLKARA_DISPLAY_NAME", "Pocket"), client, simulator=True)
+        app = build_ios.build(client=client, simulator=True)
     elif not app.is_dir():
         raise SystemExit(f"no {app}: run without --no-build")
     bundle = common.setting("TOLKARA_BUNDLE_ID", "local.tolkara.app")

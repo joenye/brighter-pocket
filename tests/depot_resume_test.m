@@ -26,13 +26,13 @@ int main(int argc, char **argv) {
             DepotChunk *chunk = [DepotChunk new];
             chunk.offset = (uint64_t)i * ChunkSize;
             chunk.size = ChunkSize;
-            chunk.sha = SHA1(bytes + i * ChunkSize, ChunkSize);
+            chunk.sha = PocketSHA1(bytes + i * ChunkSize, ChunkSize);
             [chunks addObject:chunk];
         }
         DepotFile *file = [DepotFile new];
         file.path = @"game.bin";
         file.size = whole.length;
-        file.sha = SHA1(bytes, whole.length);
+        file.sha = PocketSHA1(bytes, whole.length);
         file.chunks = chunks;
         NSString *target = [staging stringByAppendingPathComponent:file.path], *partial = [target stringByAppendingString:@".part"];
 

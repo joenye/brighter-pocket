@@ -1,0 +1,280 @@
+{
+  "about": "What both companions say, the Mac's (pocket/management) and the one for Windows (windows/), and when. Problems: the first whose words are in a failure is the one, so the narrow causes come first. {computer} is Mac or PC; on: only that companion; step: where it is put right. Two stars each side of a word make it bold.",
+  "renewWithinDays": 2,
+  "onThePhone": [
+    {
+      "when": "free",
+      "text": "**Trust your Apple Account.** Open **Settings > General > VPN & Device Management**, tap your Apple Account, then tap **Trust**. Only needed the first time."
+    },
+    {
+      "when": "developerModeOff",
+      "text": "**Turn on Developer Mode.** Open **Settings > Privacy & Security > Developer Mode**, turn it on and let it restart, then tap **Turn On**. Not there? Tap Pocket once, restart, and look again."
+    },
+    {
+      "text": "**Open Pocket and sign in to Steam** with the account that has Brighter Shores. The game downloads from Steam (about 1 GB, so use Wi-Fi) and starts by itself. Its updates come the same way."
+    }
+  ],
+  "problems": [
+    {
+      "id": "account-locked",
+      "on": "PC",
+      "says": ["-20209"],
+      "title": "Your Apple Account is locked",
+      "advice": "Apple locks an account after several failed sign-ins. Unlock it at iforgot.apple.com, then try again.",
+      "step": "account"
+    },
+    {
+      "id": "wrong-password",
+      "on": "PC",
+      "says": ["-22406", "-20101"],
+      "title": "That password isn't right",
+      "advice": "Check your Apple Account's email and password, then sign in again.",
+      "step": "account"
+    },
+    {
+      "id": "no-such-account",
+      "on": "PC",
+      "says": ["-20970"],
+      "title": "That email isn't an Apple Account",
+      "advice": "Check the email, then sign in again. You can make a free account at account.apple.com.",
+      "step": "account"
+    },
+    {
+      "id": "childs-account",
+      "on": "PC",
+      "says": ["Developer error 1102"],
+      "title": "This Apple Account can't sign apps",
+      "advice": "Apple doesn't let a child's account sign apps. Use an adult's Apple Account; it doesn't have to be the one on the phone.",
+      "step": "account"
+    },
+    {
+      "id": "xcode-not-set-up",
+      "on": "Mac",
+      "says": ["license agreements", "Xcode license", "xcodebuild -license", "runFirstLaunch"],
+      "title": "Xcode isn't set up yet",
+      "advice": "Open Xcode once. Click Agree, type your Mac password, and let it finish installing. Then try again.",
+      "step": "computer"
+    },
+    {
+      "id": "agreement",
+      "says": ["Program License Agreement", "PLA Update available", "license agreement"],
+      "title": "Apple needs you to accept an agreement",
+      "advice": "Sign in at developer.apple.com/account and accept the agreement it shows, then try again.",
+      "step": "account"
+    },
+    {
+      "id": "certificates-full",
+      "on": "PC",
+      "says": ["Developer error 7460", "Maximum number of certificates"],
+      "title": "Apple allows no more certificates on this account",
+      "advice": "Try again and choose an old certificate to replace. Apps signed with it stop opening until they are signed again."
+    },
+    {
+      "id": "three-apps",
+      "says": ["maximum number of apps for free development profiles", "maximum number of installed apps"],
+      "title": "Your free Apple Account has 3 apps already",
+      "advice": "A free Apple Account can have only 3 apps on a phone at once. Delete one you don't need from your iPhone or iPad, then try again."
+    },
+    {
+      "id": "weekly-limit",
+      "says": ["App ID limit", "up to 10 App IDs", "maximum number of App IDs", "Not enough available app IDs"],
+      "title": "Apple's weekly limit for new apps is reached",
+      "advice": "A free Apple Account can register 10 new apps a week. Wait a few days, then try again. Apps you already have keep working."
+    },
+    {
+      "id": "sign-in-turned-away",
+      "on": "PC",
+      "says": ["-80045", "-29004", "-45061", "-22410", "-20751", "anisette resync", "provide data for resync", "after 15 attempts"],
+      "title": "Apple didn't accept the sign-in from this PC",
+      "advice": "Your account is fine. Choose Start Fresh under Advanced and sign in again; it can take a few tries. If it keeps happening, Apple may have changed something: look for a new version of this companion.",
+      "step": "account"
+    },
+    {
+      "id": "apple-busy",
+      "on": "PC",
+      "says": ["502 Bad Gateway", "503 Service", "504 Gateway"],
+      "title": "Apple's sign-in server is busy",
+      "advice": "Your password wasn't refused. Wait a few minutes, then sign in again.",
+      "step": "account"
+    },
+    {
+      "id": "server-address",
+      "on": "PC",
+      "says": ["address must start with https://"],
+      "title": "That server address won't work",
+      "advice": "The anisette server's address, under Advanced, has to start with https://.",
+      "step": "account"
+    },
+    {
+      "id": "no-team",
+      "on": "PC",
+      "says": ["has no developer team"],
+      "title": "This Apple Account isn't set up to sign apps yet",
+      "advice": "Sign in with it once at developer.apple.com/account and accept the agreement it shows. That's free. Then sign in here again.",
+      "step": "account"
+    },
+    {
+      "id": "no-room-for-certificate",
+      "on": "PC",
+      "says": ["no certificate of this account can be replaced"],
+      "title": "This account has no room for Pocket's certificate",
+      "advice": "Apple allows only a few, and the ones it has can't be removed from here. Use another Apple Account: a new free one works.",
+      "step": "account"
+    },
+    {
+      "id": "no-certificate",
+      "on": "PC",
+      "says": ["Reached max attempts to request certificate", "Failed to list development certificates", "signing certificate could not be read back", "does not have the signing certificate"],
+      "title": "Apple didn't answer",
+      "advice": "Pocket's certificate didn't arrive. Check that this PC is online, wait a minute, then try again."
+    },
+    {
+      "id": "no-text",
+      "on": "PC",
+      "says": ["SMS 2FA request failed"],
+      "title": "Apple didn't text you a code",
+      "advice": "Try again and use the code shown on your iPhone or iPad instead. If Advanced Data Protection is on in its iCloud settings, it can get in the way.",
+      "step": "account"
+    },
+    {
+      "id": "signed-out",
+      "on": "PC",
+      "says": ["session has expired", "Developer error 1100"],
+      "title": "You've been signed out of your Apple Account",
+      "advice": "Sign in again, then try once more.",
+      "step": "account"
+    },
+    {
+      "id": "xcode-signed-out",
+      "on": "Mac",
+      "says": ["No Accounts", "No account for team", "session has expired", "Sign in with your Apple", "account is not signed in", "requires a signed in", "Unable to log in with account"],
+      "title": "Xcode isn't signed in to your Apple Account",
+      "advice": "Open Xcode, choose Xcode > Settings, click Apple Accounts and sign in. Then try again.",
+      "step": "account"
+    },
+    {
+      "id": "ios-download",
+      "on": "Mac",
+      "says": ["first download and install the platform", "Platform Not Installed", "iOS platform is not installed"],
+      "title": "Xcode needs its iOS download",
+      "advice": "Open Xcode, choose Xcode > Settings, click Components, and click Get next to iOS. When it has finished, try again.",
+      "step": "computer"
+    },
+    {
+      "id": "signature-ended",
+      "on": "Mac",
+      "says": ["profile has expired", "provisioning profile expired", "Provisioning profile is expired", "\" has expired"],
+      "title": "Pocket's signature has run out",
+      "advice": "Choose Renew Pocket on the Install step. Your game and settings stay on the phone.",
+      "step": "install"
+    },
+    {
+      "id": "not-trusted",
+      "on": "Mac",
+      "says": ["has not been explicitly trusted", "Untrusted Developer", "invalid code signature, inadequate entitlements"],
+      "title": "Your iPhone or iPad doesn't trust your Apple Account yet",
+      "advice": "On your iPhone or iPad, open Settings > General > VPN & Device Management, tap your Apple Account, then tap Trust. Then try again."
+    },
+    {
+      "id": "developer-mode",
+      "says": ["Developer Mode"],
+      "title": "Developer Mode is off",
+      "advice": "On your iPhone or iPad, open Settings > Privacy & Security > Developer Mode, turn it on and let it restart. Then try again.",
+      "step": "device"
+    },
+    {
+      "id": "device-locked",
+      "says": ["device locked", "is locked", "DeviceLocked", "PasswordProtected", "device was not, or could not be, unlocked"],
+      "title": "Your iPhone or iPad is locked",
+      "advice": "Unlock it and keep it unlocked until this step finishes, then try again."
+    },
+    {
+      "id": "pairing-refused",
+      "on": "PC",
+      "says": ["user denied pairing trust"],
+      "title": "Your iPhone or iPad doesn't trust this PC",
+      "advice": "Unplug it and plug it in again, then tap Trust when it asks.",
+      "step": "device"
+    },
+    {
+      "id": "no-driver",
+      "on": "PC",
+      "says": ["Apple's driver does not answer"],
+      "title": "Windows can't talk to iPhones and iPads yet",
+      "advice": "Install the Apple Devices app (the This PC step shows how), then try again.",
+      "step": "computer"
+    },
+    {
+      "id": "no-space",
+      "says": ["No space left", "not enough space", "NotEnoughSpace", "insufficient space", "kAMDNoSpaceError"],
+      "title": "Not enough storage",
+      "advice": "Free up space on your iPhone or iPad, or on this {computer}, then try again."
+    },
+    {
+      "id": "not-connected",
+      "says": ["the device is not connected", "Unable to find a destination", "device not found", "No devices found", "is not connected", "device is not available", "The device is not paired", "ERROR: Could not connect"],
+      "title": "Your iPhone or iPad isn't connected",
+      "advice": "Connect it with a cable, unlock it, and tap Trust if it asks. Then try again.",
+      "step": "device"
+    },
+    {
+      "id": "name-taken",
+      "on": "Mac",
+      "says": ["is already registered", "Failed Registering Bundle Identifier", "not available. Please enter a different string"],
+      "title": "The app's name is taken",
+      "advice": "Apple gives each app name to one account only. Choose another in Settings > Advanced, then try again."
+    },
+    {
+      "id": "no-build-helper",
+      "on": "Mac",
+      "says": ["xcodegen: command not found", "xcodegen: No such file"],
+      "title": "The build helper is missing",
+      "advice": "Go to the This Mac step and click Install next to Build helper, then try again.",
+      "step": "computer"
+    },
+    {
+      "id": "connection-dropped",
+      "says": ["Operation timed out", "Operation Timeout", "Connection reset by peer", "device socket io failed", "no established connection", "device refused connection", "COPY FAILED: keep the device"],
+      "title": "The connection to your iPhone or iPad dropped",
+      "advice": "Use a cable, keep it unlocked and awake, then try again.",
+      "step": "device"
+    },
+    {
+      "id": "no-signing-key",
+      "on": "Mac",
+      "says": ["SIGNING KEY NOT GIVEN"],
+      "title": "Pocket didn't get its signing key",
+      "advice": "Pocket needs it to start the game. Try again, and when your Mac asks about export_signing_identity, type your Mac password and click Allow."
+    },
+    {
+      "id": "stalled",
+      "on": "PC",
+      "says": ["nothing happened for too long"],
+      "title": "That took too long",
+      "advice": "Nothing happened for a few minutes. Check that this PC is online and your iPhone or iPad is connected and unlocked, then try again."
+    },
+    {
+      "id": "offline",
+      "on": "PC",
+      "says": ["error sending request", "dns error", "client error (Connect)", "tcp connect error"],
+      "title": "Apple couldn't be reached",
+      "advice": "Check that this PC is online, then try again. A VPN or firewall can get in the way."
+    },
+    {
+      "id": "free-account",
+      "on": "Mac",
+      "says": ["Personal development teams", "Personal Team", "does not support the Network Extensions capability", "free provisioning", "Cannot create a iOS App Development provisioning profile"],
+      "title": "Your Apple Account is a free one",
+      "advice": "That is fine. Choose it on the Apple Account step and install again: Pocket is then built the way a free account allows.",
+      "step": "account"
+    },
+    {
+      "id": "sign-in-helper",
+      "on": "PC",
+      "says": ["Failed to get anisette", "anisette provisioning"],
+      "title": "The sign-in helper server isn't answering",
+      "advice": "It supplies the device details Apple asks for, and isn't run by Apple or Brighter Pocket. Your account is fine. Try again later, or type another server's address under Advanced.",
+      "step": "account"
+    }
+  ]
+}

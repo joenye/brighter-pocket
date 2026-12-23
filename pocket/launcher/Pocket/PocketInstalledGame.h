@@ -50,14 +50,14 @@ FOUNDATION_EXPORT NSString *_Nullable PocketBuildLabel(NSDate *_Nullable publish
 // Fetches the release (what changed only) into its staging folder, complete when this returns
 // YES; the game on the device is not touched. Cut short, it resumes the next time.
 - (BOOL)stage:(PocketDepotRelease *)release depot:(PocketDepot *)depot progress:(nullable void (^)(int64_t done, int64_t total))progress
-    cancelled:(nullable BOOL (^)(void))cancelled error:(NSError **)error;
+    error:(NSError **)error;
 
 // A complete staged build waiting for the next start (its manifest, build, published, version),
 // or nil.
 @property(nonatomic, readonly, nullable) NSDictionary *staged;
 
 // The staged build where the game's is (before the game starts), the one there kept as the
-// previous one.
+// previous one (one that never started is not: the one before it stays then).
 - (BOOL)putStagedInPlace:(NSError **)error;
 
 // The build put in place has started: the previous one goes, with page containers and staged

@@ -87,7 +87,8 @@ int main(int argc, char **argv) {
         [container writeToFile:[folder stringByAppendingPathComponent:@"page-container.dylib"] atomically:YES];
         failures += check(!RefusedByIOS([work stringByAppendingPathComponent:@"missing"]) && !RefusedByIOS(garbage) && !RefusedByIOS(unsignedPath),
                           "a file the system was never asked about counts as refused");
-        failures += check(DropRefusedContainers(folder) == 0 && [NSFileManager.defaultManager fileExistsAtPath:garbage] &&
+        DropRefusedContainers(folder);
+        failures += check([NSFileManager.defaultManager fileExistsAtPath:garbage] &&
                           [NSFileManager.defaultManager contentsOfDirectoryAtPath:folder error:NULL].count == 2,
                           "a container the system did not refuse was removed");
 

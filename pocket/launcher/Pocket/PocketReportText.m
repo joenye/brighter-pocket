@@ -54,7 +54,7 @@ NSString *PocketReportLog(NSString *path, NSUInteger start, NSUInteger end) {
             (unsigned long long)(data.length - start - end) / 1000, text([data subdataWithRange:NSMakeRange(data.length - end, end)])];
 }
 
-NSString *PocketPlainFailure(NSString *status, NSString *computer, NSString *install, NSString **title) {
+NSString *PocketPlainFailure(NSString *status, NSString *computer, NSString **title) {
     NSString *again = @"Close Pocket and open it again. If it keeps happening, share a bug report with us.";
     *title = @"Brighter Shores couldn't start";
     // The app's own words to the player: the first sentence is the title.
@@ -65,7 +65,7 @@ NSString *PocketPlainFailure(NSString *status, NSString *computer, NSString *ins
     }
     if ([status containsString:@"install Pocket again"]) {   // (PocketLocalSigning.m: no identity to sign with, or an expired one)
         *title = @"Pocket needs setting up again";
-        return [NSString stringWithFormat:@"Connect to your %@, open Brighter Pocket Companion and choose %@.", computer, install];
+        return [NSString stringWithFormat:@"Connect to your %@, open Brighter Pocket Companion and choose Renew Pocket.", computer];
     }
     if ([status hasPrefix:@"Steam Cloud sync failed"])
         return [@"Your saves couldn't be synced with Steam Cloud. They're kept on this device. Check that it's online. " stringByAppendingString:again];

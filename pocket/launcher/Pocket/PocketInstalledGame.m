@@ -1,12 +1,12 @@
 // The build of Brighter Shores on the device and its updates (PocketInstalledGame.h).
 #import "PocketInstalledGame.h"
-#import <CommonCrypto/CommonDigest.h>
+#import "PocketDigest.h"
 
 const uint32_t PocketGameAppID = 2791440, PocketGameDepotID = 2791442;
 static NSString *const DepotApp = @"x64arm64/Brighter Shores.app";
 static NSString *const DepotExecutable = @"x64arm64/Brighter Shores.app/Contents/MacOS/Brighter Shores";
 static NSString *const DepotInfo = @"x64arm64/Brighter Shores.app/Contents/Info.plist";
-static NSString *const LeftOut = @"x64arm64/Brighter Shores.app/Contents/MacOS/libsteam_api.dylib";   // as install.py leaves it out
+static NSString *const LeftOut = @"x64arm64/Brighter Shores.app/Contents/MacOS/libsteam_api.dylib";   // as tools/stage_client.py leaves it out
 static NSString *const GameFolder = @"Brighter Shores", *const AppName = @"Brighter Shores.app";
 
 NSString *PocketBuildLabel(NSDate *published, NSString *version) {
@@ -22,29 +22,6 @@ NSString *PocketBuildLabel(NSDate *published, NSString *version) {
     return date ?: (version.length ? [@"v" stringByAppendingString:version] : nil);
 }
 
-static NSString *Hex(const uint8_t *bytes, size_t length) {
-    NSMutableString *hex = [NSMutableString stringWithCapacity:length * 2];
-    for (size_t i = 0; i < length; i++) [hex appendFormat:@"%02x", bytes[i]];
-    return hex;
-}
-// A file's SHA-1 or SHA-256, in hex.
-static NSString *FileDigest(NSString *path, BOOL sha256) {
-    NSInputStream *stream = [NSInputStream inputStreamWithFileAtPath:path];
-    [stream open];
-    if (stream.streamStatus != NSStreamStatusOpen) return nil;
-    CC_SHA1_CTX one;
-    CC_SHA256_CTX two;
-    sha256 ? CC_SHA256_Init(&two) : CC_SHA1_Init(&one);
-    uint8_t buffer[1 << 16];
-    NSInteger got;
-    while ((got = [stream read:buffer maxLength:sizeof buffer]) > 0)
-        sha256 ? CC_SHA256_Update(&two, buffer, (CC_LONG)got) : CC_SHA1_Update(&one, buffer, (CC_LONG)got);
-    [stream close];
-    if (got < 0) return nil;
-    uint8_t digest[CC_SHA256_DIGEST_LENGTH];
-    sha256 ? CC_SHA256_Final(digest, &two) : CC_SHA1_Final(digest, &one);
-    return Hex(digest, sha256 ? CC_SHA256_DIGEST_LENGTH : CC_SHA1_DIGEST_LENGTH);
-}
 static NSString *VersionOfApp(NSString *app) {
     NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:@"Contents/Info.plist"]];
     NSString *version = info[@"CFBundleShortVersionString"];
@@ -70,6 +47,7 @@ static NSString *VersionOfApp(NSString *app) {
 - (NSString *)app { return [[_documents stringByAppendingPathComponent:GameFolder] stringByAppendingPathComponent:AppName]; }
 - (NSString *)executable { return [self.app stringByAppendingPathComponent:@"Contents/MacOS/Brighter Shores"]; }
 - (NSString *)previous { return [_updates stringByAppendingPathComponent:@"previous"]; }
+- (NSString *)failed { return [_updates stringByAppendingPathComponent:@"failed.app"]; }   // on its way out
 - (NSString *)stagingFor:(uint64_t)manifest { return [_updates stringByAppendingPathComponent:[NSString stringWithFormat:@"%llu", manifest]]; }
 static NSMutableDictionary *ReadJSON(NSString *path) {
     NSData *data = [NSData dataWithContentsOfFile:path];
@@ -91,7 +69,7 @@ static void WriteRecord(NSString *folder, NSDictionary *record) { WriteJSON(Reco
     NSDictionary *record = ReadRecord(_updates);
     NSNumber *published = record[@"published"];
     // The record's date belongs to the build it names: only while the executable is that one.
-    BOOL same = [record[@"executable"] isEqual:FileDigest(self.executable, NO)];
+    BOOL same = [record[@"executable"] isEqual:PocketHex(PocketFileDigest(self.executable, NO))];
     return PocketBuildLabel(same && published ? [NSDate dateWithTimeIntervalSince1970:published.doubleValue] : nil, self.version);
 }
 
@@ -114,7 +92,7 @@ static NSDictionary *RecordOf(PocketDepotRelease *release, NSString *executable,
 }
 
 - (BOOL)isCurrent:(PocketDepotRelease *)release depot:(PocketDepot *)depot {
-    NSString *executable = FileDigest(self.executable, NO);
+    NSString *executable = PocketHex(PocketFileDigest(self.executable, NO));
     if (!executable) return NO;
     NSDictionary *record = ReadRecord(_updates);
     // The build the player went back from: kept from until Steam has another.
@@ -131,9 +109,9 @@ static NSDictionary *RecordOf(PocketDepotRelease *release, NSString *executable,
         }
         return same;
     }
-    // Copied from the Mac, or the record lost: the release's manifest says whether it is that build.
+    // Copied from a Mac, as versions before 1.0 were set up, or the record lost: the release's manifest says whether it is that build.
     NSData *wanted = [depot contentSHA1OfPath:DepotExecutable inRelease:release error:NULL];
-    if (!wanted || ![Hex(wanted.bytes, wanted.length) isEqualToString:executable]) return NO;
+    if (!wanted || ![PocketHex(wanted) isEqualToString:executable]) return NO;
     WriteRecord(_updates, RecordOf(release, executable, self.version, YES));
     return YES;
 }
@@ -150,7 +128,7 @@ static NSDictionary *RecordOf(PocketDepotRelease *release, NSString *executable,
 }
 
 - (BOOL)stage:(PocketDepotRelease *)release depot:(PocketDepot *)depot progress:(void (^)(int64_t, int64_t))progress
-    cancelled:(BOOL (^)(void))cancelled error:(NSError **)error {
+    error:(NSError **)error {
     NSFileManager *files = NSFileManager.defaultManager;
     NSString *staging = [self stagingFor:release.manifestID];
     if ([ReadJSON([staging stringByAppendingPathComponent:@"staged.json"])[@"manifest"] unsignedLongLongValue] == release.manifestID) return YES;
@@ -165,11 +143,11 @@ static NSDictionary *RecordOf(PocketDepotRelease *release, NSString *executable,
                 withDestinationPath:[_documents stringByAppendingPathComponent:GameFolder] error:NULL];
     BOOL fetched = [depot fetchRelease:release into:staging reusing:current
                                include:^BOOL(NSString *path) { return [path hasPrefix:DepotApp] && ![path isEqualToString:LeftOut]; }
-                              progress:progress cancelled:cancelled error:error];
+                              progress:progress cancelled:nil error:error];
     [files removeItemAtPath:current error:NULL];
     if (!fetched) return NO;
     NSString *app = [staging stringByAppendingPathComponent:DepotApp];
-    NSMutableDictionary *staged = [RecordOf(release, FileDigest([app stringByAppendingPathComponent:@"Contents/MacOS/Brighter Shores"], NO),
+    NSMutableDictionary *staged = [RecordOf(release, PocketHex(PocketFileDigest([app stringByAppendingPathComponent:@"Contents/MacOS/Brighter Shores"], NO)),
                                             VersionOfApp(app), NO) mutableCopy];
     WriteJSON([staging stringByAppendingPathComponent:@"staged.json"], staged);
     return YES;
@@ -190,10 +168,17 @@ static NSDictionary *RecordOf(PocketDepotRelease *release, NSString *executable,
     NSFileManager *files = NSFileManager.defaultManager;
     NSString *staging = [self stagingFor:[staged[@"manifest"] unsignedLongLongValue]];
     NSString *previous = self.previous, *app = self.app, *kept = [previous stringByAppendingPathComponent:AppName];
-    [files removeItemAtPath:previous error:NULL];
-    [files createDirectoryAtPath:previous withIntermediateDirectories:YES attributes:nil error:NULL];
     NSDictionary *record = ReadRecord(_updates);
-    if (record.count) WriteRecord(previous, record);
+    // The build to go back to is the one here, unless it never started and the one before it is still kept: that one then.
+    BOOL unproven = record.count && ![record[@"started"] boolValue] && [files fileExistsAtPath:kept];
+    if (unproven) {
+        kept = self.failed;
+        [files removeItemAtPath:kept error:NULL];
+    } else {
+        [files removeItemAtPath:previous error:NULL];
+        [files createDirectoryAtPath:previous withIntermediateDirectories:YES attributes:nil error:NULL];
+        if (record.count) WriteRecord(previous, record);
+    }
     BOOL had = [files fileExistsAtPath:app];
     if (had && ![files moveItemAtPath:app toPath:kept error:error]) return NO;
     [files createDirectoryAtPath:app.stringByDeletingLastPathComponent withIntermediateDirectories:YES attributes:nil error:NULL];
@@ -202,25 +187,26 @@ static NSDictionary *RecordOf(PocketDepotRelease *release, NSString *executable,
         return NO;
     }
     [files removeItemAtPath:staging error:NULL];
-    if (!had) [files removeItemAtPath:previous error:NULL];
+    if (unproven) [files removeItemAtPath:kept error:NULL];
+    BOOL first = !had && !unproven;   // nothing to go back to
+    if (first) [files removeItemAtPath:previous error:NULL];
     NSMutableDictionary *now = [staged mutableCopy];
-    now[@"started"] = @(!had);
+    now[@"started"] = @(first);
     WriteRecord(_updates, now);
     return YES;
 }
 
 // What older builds left: the build before (once this one has started), a build gone back
-// from, staged builds that are not newer than this one, and page containers of executables no
-// longer on the device.
+// from, what was staged of this one, and page containers of executables no longer on the device.
 - (void)clearOldBuilds {
     NSFileManager *files = NSFileManager.defaultManager;
     [files removeItemAtPath:self.previous error:NULL];
-    [files removeItemAtPath:[_updates stringByAppendingPathComponent:@"failed.app"] error:NULL];
+    [files removeItemAtPath:self.failed error:NULL];
     uint64_t manifest = self.manifest;
     for (NSString *name in [files contentsOfDirectoryAtPath:_updates error:NULL])
         if (name.longLongValue && strtoull(name.UTF8String, NULL, 10) == manifest)
             [files removeItemAtPath:[_updates stringByAppendingPathComponent:name] error:NULL];
-    NSString *containers = [_documents stringByAppendingPathComponent:@"LocalSigning"], *keep = FileDigest(self.executable, YES);
+    NSString *containers = [_documents stringByAppendingPathComponent:@"LocalSigning"], *keep = PocketHex(PocketFileDigest(self.executable, YES));
     if (!keep) return;
     NSCharacterSet *hex = [NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"].invertedSet;
     for (NSString *name in [files contentsOfDirectoryAtPath:containers error:NULL]) {
@@ -242,7 +228,7 @@ static NSDictionary *RecordOf(PocketDepotRelease *release, NSString *executable,
 
 - (BOOL)rollBack {
     NSFileManager *files = NSFileManager.defaultManager;
-    NSString *previous = self.previous, *app = self.app, *aside = [_updates stringByAppendingPathComponent:@"failed.app"];
+    NSString *previous = self.previous, *app = self.app, *aside = self.failed;
     [files removeItemAtPath:aside error:NULL];
     if (![files moveItemAtPath:app toPath:aside error:NULL]) return NO;
     if (![files moveItemAtPath:[previous stringByAppendingPathComponent:AppName] toPath:app error:NULL]) {

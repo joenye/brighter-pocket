@@ -5,7 +5,9 @@
 #
 # Fetches Tolkara into .ref/tolkara (ignored), replaces platform/ with that commit's tree,
 # writes pocket/platform.lock, and prepares the tree so a patch that no longer applies or
-# an overlay that now collides is named at once. Commit platform/ and the lock together.
+# an overlay that now collides is named at once. Files of ours that take the place of
+# Tolkara's (pocket/overlay.map, replace and instead) hide what changed upstream, so that is
+# listed. Commit platform/ and the lock together.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 REF=${1:-main}
@@ -15,6 +17,7 @@ if [ -d .ref/tolkara/.git ]; then
 else
     mkdir -p .ref && git clone -q "$UPSTREAM" .ref/tolkara
 fi
+OLD=$(sed -n 's/^commit=//p' pocket/platform.lock)
 COMMIT=$(git -C .ref/tolkara rev-parse -q --verify "origin/$REF^{commit}" || git -C .ref/tolkara rev-parse --verify "$REF^{commit}")
 TREE=$(git -C .ref/tolkara rev-parse "$COMMIT^{tree}")
 DATE=$(git -C .ref/tolkara show -s --format=%cs "$COMMIT")
@@ -29,4 +32,7 @@ tree=$TREE
 date=$DATE
 EOF
 python3 tools/prepare.py
+echo "Changed upstream since the last pin, where ours takes its place:"
+awk '!/^#/ && ($3 == "replace" || $3 == "instead") { print $2 }' pocket/overlay.map \
+    | xargs git -C .ref/tolkara diff --stat "$OLD" "$COMMIT" --
 echo "platform/ is Tolkara ${COMMIT:0:12} ($DATE); run tests/run.sh, then commit platform/ and pocket/platform.lock"

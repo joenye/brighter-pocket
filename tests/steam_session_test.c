@@ -1,6 +1,6 @@
 // Host tests for the app's Steam session core (pocket/launcher/Pocket/PocketSteam.c): the frames it
 // sends, read back field by field, and its answers to frames as Steam sends them. The live
-// counterpart, against Steam itself, is tests/steam_live.py.
+// counterpart, against Steam itself, is tests/steam_sessions_live.py.
 #define _POSIX_C_SOURCE 200809L
 #include "../pocket/launcher/Pocket/PocketSteam.h"
 #include <stdio.h>

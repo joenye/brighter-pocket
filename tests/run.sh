@@ -4,29 +4,34 @@
 #
 # usage: tests/run.sh
 #
-# Always: the layer prepares onto the pinned platform (tools/prepare.py), the profile is
-# valid (the platform's own checker), and the offline Steam library, the folder-walk guard and
-# the AIR 1.x module rule pass their tests on the host, with sanitizers; every layer source,
-# and each platform file a patch changes, compiles for arm64 iOS and the iOS Simulator,
-# warnings as errors; the whole app builds (tools/build_ios.py).
+# Always: the release notes and the text are in their form; the layer prepares onto the pinned
+# platform (tools/prepare.py) and the profile is valid (the platform's own checker); each part
+# that runs on the host passes its tests there, with sanitizers (the offline Steam library, the
+# folder-walk guard, the AIR 1.x module rule, background Metal, the Steam session, downloads and
+# updates, reports, the trackpad); every layer source compiles for arm64 iOS and the iOS
+# Simulator, warnings as errors; the whole app builds (tools/build_ios.py).
 # With a client in client/ too (tools/fetch_client.py): the analysis finds a provider for
-# every import; Tolkara's own loader, built for the host, reads the staged executable and
-# applies all of its fixups, cross-checked pointer by pointer (tests/loader_check.py); every
-# shader library passes the on-device rewrap's checks (needs Python's zstandard); and, with
-# the emulator's dynarmic (tools/setup_emulator.sh), the client starts up and presents frames.
+# every import, and the committed imports.json has them all; Tolkara's own loader, built for the
+# host, reads the staged executable and applies all of its fixups, cross-checked pointer by pointer
+# (tests/loader_check.py); the app's own Local signing makes the Mac's container; every shader
+# library passes the on-device rewrap's checks (needs Python's zstandard); and, with the
+# emulator's dynarmic (tools/setup_emulator.sh), its own tests pass and the client starts up and
+# presents frames.
 # What is skipped, and why, is printed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT=build/tests
 mkdir -p "$OUT"
 PY=${PYTHON:-$( [ -x .venv/bin/python ] && echo .venv/bin/python || echo python3 )}
-setting() { "$PY" -c "import sys; sys.path.insert(0, 'tools'); import common; print(common.setting('$1') or '')"; }
-DEVELOPER_DIR=$(setting DEVELOPER_DIR); [ -n "$DEVELOPER_DIR" ] && export DEVELOPER_DIR
+DEVELOPER_DIR=$("$PY" tools/common.py DEVELOPER_DIR); [ -n "$DEVELOPER_DIR" ] && export DEVELOPER_DIR
 SAN=(-fsanitize=address,undefined -fno-sanitize=vptr -fno-omit-frame-pointer)
 step() { printf '\n== %s\n' "$*"; }
 
 step "the release notes are in the form the site and the companion read (CHANGELOG.md)"
 "$PY" tools/check_changelog.py
+
+step "no em or en dashes in the layer's text"
+tests/no_dashes.sh
 
 step "layer prepares onto the pinned platform"
 "$PY" tools/prepare.py --out "$OUT/platform"
@@ -71,6 +76,12 @@ xcrun clang -fobjc-arc -O1 -g -Wall -Wextra -Werror -Wno-nullability-completenes
 rm -rf "$OUT/depot-resume" && mkdir -p "$OUT/depot-resume"
 "$OUT/depot_resume_test" "$OUT/depot-resume"
 
+step "the game's updates: put in place, and gone back from (host)"
+xcrun clang -fobjc-arc -O1 -g -Wall -Wextra -Werror "${SAN[@]}" -fno-sanitize-recover=all -iquote pocket/launcher/Pocket \
+    tests/installed_game_test.m pocket/launcher/Pocket/PocketInstalledGame.m -framework Foundation -o "$OUT/installed_game_test"
+rm -rf "$OUT/installed-game" && mkdir -p "$OUT/installed-game"
+"$OUT/installed_game_test" "$OUT/installed-game"
+
 step "what a report leaves out, and when Pocket says it closed unexpectedly (host)"
 xcrun clang -fobjc-arc -O1 -g -Wall -Wextra -Werror "${SAN[@]}" -fno-sanitize-recover=all -iquote pocket/launcher/Pocket \
     tests/reports_test.m pocket/launcher/Pocket/PocketReportText.m -framework Foundation -o "$OUT/reports_test"
@@ -110,9 +121,9 @@ fi
 step "every import of the client has a provider"
 "$PY" tools/analyze_client.py --out "$OUT/client-surface.md"
 
-step "the companion for Windows has the client's imports (windows/imports.json)"
+step "the app both companions build without the game has the client's imports (imports.json)"
 "$PY" tools/build_ios.py --companion windows --for-client --write-plan "$OUT/imports.json" --out "$OUT/BrighterPocket-windows.ipa" > /dev/null
-"$PY" tests/windows_plan_check.py windows/imports.json "$OUT/imports.json"
+"$PY" tests/import_plan_check.py pocket/profiles/brighter-shores/imports.json "$OUT/imports.json"
 
 step "Tolkara's loader places the staged client"
 "$PY" tools/stage_client.py --out "$OUT/stage" > /dev/null
@@ -144,7 +155,8 @@ FRAMEWORKS=build/ios/Payload/BrighterPocket.app/Frameworks
 if command -v cargo >/dev/null && [ -f .toolchain/emulator/dynarmic/lib/libdynarmic.a ]; then
     "$PY" tools/build_ios.py --for-client > /dev/null   # the adapters the emulator loads, made for the client
     step "the emulator's own tests"
-    (cd emulator && cargo test --release -q 2>&1 | grep -E '^test result|FAILED|panicked' )
+    (cd emulator && cargo test --release -q) > "$OUT/emulator-tests.log" 2>&1 || { tail -40 "$OUT/emulator-tests.log"; exit 1; }
+    grep '^test result' "$OUT/emulator-tests.log"
     step "the client starts up and presents frames, emulated"
     (cd emulator && cargo build --release -q)
     emulator/target/release/pocket-emulator --frames 3 --check --frameworks "$FRAMEWORKS"

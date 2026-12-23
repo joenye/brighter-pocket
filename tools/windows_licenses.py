@@ -12,19 +12,22 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
+import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import common  # noqa: E402
+
 NAMES = ("license", "licence", "copying", "notice", "copyright", "unlicense")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--out", type=Path, default=ROOT / "windows/app/licenses.txt")
+    parser.add_argument("--out", type=Path, default=common.ROOT / "windows/app/licenses.txt")
     args = parser.parse_args()
     metadata = json.loads(subprocess.run(
         ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", "x86_64-pc-windows-msvc"],
-        cwd=ROOT / "windows", check=True, capture_output=True, encoding="utf-8").stdout)
+        cwd=common.ROOT / "windows", check=True, capture_output=True, encoding="utf-8").stdout)
     used = {node["id"] for node in metadata["resolve"]["nodes"]}
     parts = ["Brighter Pocket Companion for Windows is MIT licensed: https://github.com/joenye/brighter-pocket\n"
              "It includes the work of others, under their own licences:\n"]

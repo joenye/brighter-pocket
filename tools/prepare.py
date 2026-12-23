@@ -7,9 +7,9 @@ usage: tools/prepare.py [--out build/platform]
    (git's tree hash of the folder, uncommitted changes included).
 2. It is copied to <out>, and each pocket/patches/*.patch is applied in order; one that
    no longer applies stops the run.
-3. pocket/overlay.map's files are copied in: an 'add' must not collide with a path the
-   platform has, a 'replace' must find one. Every file in pocket/ but the map, the pin
-   and the patches must be in the map.
+3. pocket/overlay.map's files and folders are copied in: an 'add' must not collide with a
+   file the platform has, a 'replace' must find one, an 'instead' takes a whole folder's
+   place. Every file in pocket/ but the map, the pin and the patches must be in the map.
 4. The repository's local.env, if any, is copied in, where the platform's tools read it.
 
 The platform's own scripts then build from <out> (tools/install.sh, tools/package_ipa.sh)
@@ -33,15 +33,7 @@ PLATFORM = common.ROOT / "platform"
 LAYER = common.ROOT / "pocket"
 # What pocket/ holds besides the files it maps into the tree: the map, the pin and the patches.
 UNMAPPED = ("overlay.map", "platform.lock", "patches")
-
-
-def lock() -> dict:
-    values = {}
-    for line in (LAYER / "platform.lock").read_text().splitlines():
-        if line and not line.startswith("#") and "=" in line:
-            key, value = line.split("=", 1)
-            values[key.strip()] = value.strip()
-    return values
+KINDS = ("add", "replace", "instead")
 
 
 def platform_tree() -> str:
@@ -54,28 +46,38 @@ def platform_tree() -> str:
         return out.stdout.strip()
 
 
-def overlay_entries() -> list[tuple[Path, str, str]]:
-    entries = []
+def files_in(folder: Path) -> list[Path]:
+    """A folder's files, but what running a tool or opening it in Finder leaves there."""
+    return [path for path in sorted(folder.rglob("*"))
+            if path.is_file() and "__pycache__" not in path.parts and path.name != ".DS_Store"]
+
+
+def overlay() -> tuple[list[str], list[tuple[Path, str, str]]]:
+    """The map: the platform's folders ours take the place of, and each file with its path in the tree and its kind."""
+    folders, files = [], []
     for number, line in enumerate((LAYER / "overlay.map").read_text().splitlines(), 1):
         line = line.strip()
         if not line or line.startswith("#"):
             continue
         parts = line.split()
-        if len(parts) != 3 or parts[2] not in ("add", "replace"):
-            raise SystemExit(f"overlay.map:{number}: expected '<layer file> <tree path> add|replace'")
-        source, target, kind = parts
-        if not (common.ROOT / source).is_file():
-            raise SystemExit(f"overlay.map:{number}: {source} does not exist")
+        if len(parts) != 3 or parts[2] not in KINDS:
+            raise SystemExit(f"overlay.map:{number}: expected '<layer file or folder> <tree path> {'|'.join(KINDS)}'")
+        source, target, kind = common.ROOT / parts[0], parts[1], parts[2]
         if Path(target).is_absolute() or ".." in Path(target).parts:
             raise SystemExit(f"overlay.map:{number}: {target} must stay inside the tree")
-        entries.append((common.ROOT / source, target, kind))
-    mapped = {source.resolve() for source, _, _ in entries}
-    for path in sorted(LAYER.rglob("*")):
-        relative = path.relative_to(LAYER)
-        if (path.is_file() and relative.parts[0] not in UNMAPPED and "__pycache__" not in path.parts
-                and path.name != ".DS_Store" and path.resolve() not in mapped):
+        if source.is_dir():
+            files += [(path, f"{target}/{path.relative_to(source).as_posix()}", kind) for path in files_in(source)]
+        elif source.is_file() and kind != "instead":
+            files.append((source, target, kind))
+        else:
+            raise SystemExit(f"overlay.map:{number}: {parts[0]} is not a {'folder' if kind == 'instead' else 'file or folder'}")
+        if kind == "instead":
+            folders.append(target)
+    mapped = {source for source, _, _ in files}
+    for path in files_in(LAYER):
+        if path.relative_to(LAYER).parts[0] not in UNMAPPED and path not in mapped:
             raise SystemExit(f"{path.relative_to(common.ROOT)} is not in pocket/overlay.map")
-    return entries
+    return folders, files
 
 
 def apply_patch(patch: Path, tree: Path) -> None:
@@ -88,19 +90,23 @@ def apply_patch(patch: Path, tree: Path) -> None:
 
 
 def prepare(out: Path) -> None:
-    pinned = lock()
+    pinned = common.read_env(LAYER / "platform.lock")
     actual = platform_tree()
     if actual != pinned["tree"]:
         raise SystemExit(f"platform/ is not Tolkara {pinned['commit'][:12]} as pinned "
                          f"(tree {actual[:12]}, expected {pinned['tree'][:12]}); change it only through pocket/patches")
-    entries = overlay_entries()
+    folders, files = overlay()
     if out.exists():
         shutil.rmtree(out)
     shutil.copytree(PLATFORM, out, symlinks=True)
     patches = sorted((LAYER / "patches").glob("*.patch"))
     for patch in patches:
         apply_patch(patch, out)
-    for source, target, kind in entries:
+    for folder in folders:
+        if not (out / folder).is_dir():
+            raise SystemExit(f"overlay: {folder}/ no longer exists upstream ('instead' finds nothing)")
+        shutil.rmtree(out / folder)
+    for source, target, kind in files:
         dest = out / target
         if kind == "add" and dest.exists():
             raise SystemExit(f"overlay: {target} now exists upstream; decide whether ours still belongs ('add' collides)")
@@ -111,7 +117,7 @@ def prepare(out: Path) -> None:
     env = common.ROOT / "local.env"
     if env.is_file():
         shutil.copy2(env, out / "local.env")
-    print(f"prepared {out}: Tolkara {pinned['commit'][:12]}, {len(patches)} patch(es), {len(entries)} layer file(s)")
+    print(f"prepared {out}: Tolkara {pinned['commit'][:12]}, {len(patches)} patch(es), {len(files)} layer file(s)")
 
 
 def main() -> None:

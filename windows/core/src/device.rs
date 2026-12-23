@@ -3,9 +3,9 @@
 
 use std::time::Duration;
 
+use idevice::installation_proxy::InstallationProxyClient;
 use idevice::lockdown::LockdownClient;
 use idevice::provider::{IdeviceProvider, UsbmuxdProvider};
-use idevice::installation_proxy::InstallationProxyClient;
 use idevice::usbmuxd::{Connection, UsbmuxdAddr, UsbmuxdConnection, UsbmuxdDevice};
 use idevice::{IdeviceError, IdeviceService, amfi::AmfiClient};
 use rootcause::prelude::*;

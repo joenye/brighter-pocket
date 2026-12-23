@@ -25,7 +25,6 @@ is called **Pocket**.
 - [Updates and renewing](#updates-and-renewing)
 - [If something goes wrong](#if-something-goes-wrong)
 - [Removing it](#removing-it)
-- [Anonymous usage counts](#anonymous-usage-counts)
 - [What has been tested](#what-has-been-tested)
 - [For developers](#for-developers)
 
@@ -37,15 +36,15 @@ is called **Pocket**.
 - **Pinch and keyboard.** Pinch to zoom, an on-screen keyboard, and Bluetooth mice and keyboards.
 - **Smooth.** Up to 120 fps on ProMotion screens, or less to save battery.
 - **Any orientation.** Landscape or portrait.
-- **Game updates.** Downloaded on the phone, straight from Steam.
+- **The game and its updates.** Downloaded on the phone, straight from Steam.
 - **Switch apps.** Check another app and come back.
 
 ## How it works
 
 1. **The macOS version.** Brighter Shores has an official version for macOS, built for the same
    kind of processor iPhones and iPads use.
-2. **Moved to iOS, unchanged.** That same version goes onto your iPhone or iPad, exactly as it is.
-   On its own it can't start: iOS is missing parts of macOS the game needs.
+2. **Moved to iOS, unchanged.** That same version downloads from Steam to your iPhone or iPad, exactly
+   as it is. On its own it can't start: iOS is missing parts of macOS the game needs.
 3. **Tolkara fills the gap.** Tolkara answers the game's macOS calls with iOS's own, so the game
    runs natively on your phone.
 4. **Wrapped in Brighter Pocket.** Brighter Pocket wraps it all in an app, with Steam sign-in,
@@ -53,26 +52,24 @@ is called **Pocket**.
 
 What that means in practice:
 
-- **The game is never changed.** From macOS, the client is copied byte for byte from your own Steam
-  install, its SHA-256 checked before and after; from Windows, the phone downloads it from Steam,
-  each part checked against Steam's checksums. Loading it only fills in the addresses of the system
-  functions it calls, as macOS does at every launch. Valve's Steam library is left out (it needs
-  desktop Steam); the app answers those calls itself.
+- **The game is never changed.** The phone downloads it from Steam, each part checked against Steam's
+  checksums. Loading it only fills in the addresses of the system functions it calls, as macOS does at
+  every launch. Valve's Steam library is left out (it needs desktop Steam); the app answers those
+  calls itself.
 - **No automation.** Each tap is one click. Brighter Pocket leaves the game's memory and
   screen alone and plays nothing by itself.
 - **The game talks to its own servers**, directly, over the phone's network. Brighter Pocket has no
   servers of its own.
 - **Your password goes only to Steam.** The sign-in Steam returns is kept in the phone's keychain.
-  Besides Steam, the app and the macOS companion send only
-  [anonymous usage counts](#anonymous-usage-counts), which you can turn off; the app and both
-  companions also check GitHub for a new version. The Windows companion signs in to Apple for you:
+  The Windows companion signs in to Apple for you:
   [what to know before signing in](docs/windows.md#what-to-know-before-signing-in).
-- **Nothing from the game is included.** You copy your own install or download it from Steam as
-  yourself, so you need to own Brighter Shores on Steam.
+- **No tracking.** Nothing counts who uses Brighter Pocket or how. Besides Steam, the app and the
+  companions only ask GitHub whether there is a new version.
+- **Nothing from the game is included.** Your phone downloads it from Steam as you, so you need to own
+  Brighter Shores on Steam.
 
-iOS only runs signed code, so the companion (or, set up from Windows, the phone) makes a copy of the
-game's code signed with your own Apple Account, byte for byte the game's own; after a game update the
-phone signs the new copy itself. Every change Brighter Pocket makes to Tolkara is a numbered patch in `pocket/patches/`;
+iOS only runs signed code, so Pocket makes a copy of the game's code on the phone, byte for byte the
+game's own, signed with your own Apple Account, and a new one after each game update. Every change Brighter Pocket makes to Tolkara is a numbered patch in `pocket/patches/`;
 [docs/architecture.md](docs/architecture.md) has the details.
 
 ## Verify it yourself
@@ -85,13 +82,10 @@ Actions from this same repository, and signs it with your Apple Account.
 - **Have it reviewed.** Not a programmer? Ask an AI assistant, for example: *"Review
   github.com/joenye/brighter-pocket. Does it change the Brighter Shores client, read the game's
   memory or screen, automate input, touch the game's network traffic, or send my Steam password
-  or any data anywhere other than Steam, apart from the anonymous usage counts the README lists?
-  Check each claim in its README against the code."*
-- **Where to look.** Steam sign-in and game updates: `pocket/launcher/Pocket/`. Usage counts:
-  `pocket/launcher/Pocket/PocketAnalytics.m` and `pocket/management/Analytics.swift`. Copying and
-  checking the client: `tools/stage_client.py` and `pocket/profiles/brighter-shores/`. The Windows
-  companion, its Apple sign-in included: `windows/core/src/`. Changes to Tolkara: `pocket/patches/`,
-  each with its reason at the top.
+  or any data anywhere other than Steam? Check each claim in its README against the code."*
+- **Where to look.** Steam sign-in, the game's download and its updates: `pocket/launcher/Pocket/`. The
+  macOS companion: `pocket/management/`. The Windows companion, its Apple sign-in included:
+  `windows/core/src/`. Changes to Tolkara: `pocket/patches/`, each with its reason at the top.
 - **Check the download.** Each companion release is built by GitHub Actions
   (`.github/workflows/release.yml`) with a public build record tying it to its commit:
   `gh attestation verify Brighter-Pocket-Companion.dmg -R joenye/brighter-pocket`, or
@@ -103,8 +97,10 @@ Actions from this same repository, and signs it with your Apple Account.
 
 ## Installation
 
-Whichever computer you use, you need an iPhone or iPad on iOS 17 or later with about 2 GB free, and
-a cable. With a free Apple Account, you renew Brighter Pocket from the computer once a week; miss one
+Whichever computer you use, you need an iPhone or iPad on iOS 17 or later with about 2 GB free, a cable,
+and a Steam account that owns
+[Brighter Shores](https://store.steampowered.com/app/2791440/Brighter_Shores/). The game downloads on the
+phone: the computer needs neither Steam nor the game. With a free Apple Account, you renew Brighter Pocket from the computer once a week; miss one
 and nothing is lost. An [Apple Developer Program](https://developer.apple.com/programs/) membership
 ($99 a year, paid to Apple) makes it once a year.
 
@@ -118,8 +114,6 @@ You also need:
 - [Xcode](https://apps.apple.com/app/xcode/id497799835), free from the Mac App Store (a big
   download: start it first).
 - Your Apple Account, signed in to Xcode (a free one should do).
-- [Brighter Shores](https://store.steampowered.com/app/2791440/Brighter_Shores/) installed through
-  Steam on that macOS device.
 
 On a Mac or phone someone else manages, installing Xcode may need the Mac's administrator
 password, and Screen Time limits may hide Developer Mode.
@@ -137,21 +131,19 @@ Accounts** (**+**, **Apple Account**). Your free "Personal Team" appears there; 
 2. **Follow the steps in the app.** Each one checks itself and turns green; click **Continue**.
    - **This Mac** checks for Xcode and installs a small build helper.
    - **Apple Account** finds your account in Xcode.
-   - **iPad or iPhone**: connect it, unlock it and tap **Trust**. Turn on **Developer Mode** on
+   - **iPhone or iPad**: connect it, unlock it and tap **Trust**. Turn on **Developer Mode** on
      the phone (**Settings > Privacy & Security > Developer Mode**, then **Restart**, **Turn On**
      and your passcode).
-   - **Brighter Shores** finds the game in Steam.
-   - **Install Pocket** builds and installs the app (a few minutes the first time; keep the
-     phone connected and unlocked). macOS asks whether `export_signing_identity` may use a key in
+   - **Install** builds and installs the app (a few minutes the first time; keep the phone
+     connected and unlocked). macOS asks whether `export_signing_identity` may use a key in
      your keychain: click **Allow** and type your password. The key lets your phone sign game
-     updates itself, and works only for your own devices. With a free account, then trust
-     yourself on the phone: **Settings > General > VPN & Device Management**, tap **Apple
-     Development**, then **Trust** (nothing to do with a VPN).
-   - **Copy Brighter Shores** copies the game over the cable (about 1 GB).
+     updates itself, and works only for your own devices. With a free account, then trust your
+     Apple Account on the phone: **Settings > General > VPN & Device Management**, tap your
+     account, then **Trust** (nothing to do with a VPN).
    - **Play** opens Pocket on the phone. You can unplug the cable.
-3. **Sign in to Steam on the phone.** Once the game reaches its main menu, Pocket offers to sign
-   in. Your password goes straight to Steam and isn't saved; approve the sign-in in the Steam
-   Mobile app or type the Steam Guard code. You're not asked again.
+3. **Sign in to Steam on the phone.** Your password goes straight to Steam and isn't saved; approve
+   the sign-in in the Steam Mobile app or type the Steam Guard code. You're not asked again. The game
+   downloads from Steam (about 1 GB, so use Wi-Fi) and starts.
 
 ### From Windows (beta)
 
@@ -163,9 +155,6 @@ Xcode. It's new, so please
 - [Apple Devices](https://apps.microsoft.com/detail/9NP83LWLPZ9K), free from the Microsoft Store.
 - An Apple Account. A free one should do, and you can [make one](https://account.apple.com) just for
   this.
-- A Steam account that owns
-  [Brighter Shores](https://store.steampowered.com/app/2791440/Brighter_Shores/). The game doesn't
-  need to be on the PC.
 
 1. **Read [what to know before signing in](docs/windows.md#what-to-know-before-signing-in).** The
    companion signs in to Apple the way Xcode does, which Apple doesn't support for other apps.
@@ -192,34 +181,19 @@ the same things as [from macOS](#from-macos), plus [Homebrew](https://brew.sh).
    brew install xcodegen
    ```
 
-2. **Copy your game from Steam** (about 1 GB, into the ignored `client/`):
-
-   ```bash
-   python3 tools/fetch_client.py
-   ```
-
-3. **Your settings:** `cp local.env.example local.env`, then set:
+2. **Your settings:** `cp local.env.example local.env`, then set:
    - `DEVELOPMENT_TEAM`: your team ID (Xcode > Settings > Apple Accounts);
    - `DEVICE`: your phone's ID, from `xcrun devicectl list devices`;
    - `TOLKARA_BUNDLE_ID`: any name unique to you, such as `com.yourname.pocket`;
-   - `GUEST_EXE`: the game step 2 copied, ending in
-     `client/<folder>/x64arm64/Brighter Shores.app/Contents/MacOS/Brighter Shores`;
-   - `TOLKARA_MODE=local-signing`, and with a free Apple Account `TOLKARA_SIGNING=personal`.
+   - `TOLKARA_SIGNING=personal`, with a free Apple Account.
 
-4. **Build and install Pocket**, with the phone connected and unlocked:
+3. **Build and install Pocket**, with the phone connected and unlocked:
 
    ```bash
    python3 tools/prepare.py && (cd build/platform && tools/install.sh)
    ```
 
-5. **Copy the game to the phone:**
-
-   ```bash
-   python3 build/platform/profiles/brighter-shores/install.py \
-       --source "$HOME/Library/Application Support/Steam/steamapps/common/Brighter Shores"
-   ```
-
-Then open Pocket and sign in to Steam, as above. To renew, run step 4 again.
+Then open Pocket and sign in to Steam, as above. To renew, run step 3 again.
 [docs/building.md](docs/building.md) has the other options.
 
 ## Updates and renewing
@@ -261,26 +235,6 @@ certificate at [developer.apple.com/account](https://developer.apple.com/account
 delete the companion and `~/Library/Application Support/Brighter Pocket Companion/`. On Windows,
 [docs/windows.md](docs/windows.md#removing-it) says what to remove.
 
-## Anonymous usage counts
-
-To know how many people use Brighter Pocket and where setting it up goes wrong, the companion and
-the app send anonymous counts to [Umami](https://umami.is), the cookieless analytics
-[brighteratlas.com](https://brighteratlas.com) uses.
-
-- **The macOS companion** counts the step on screen, opening it (and whether it's the first time on this
-  Mac), leaving a step with Continue, whether the Apple Account is free or paid, iPhone or iPad
-  and its iOS version, and how each job ended (install, renewal, copy, pairing): finished,
-  stopped or failed, with the problem's title and how long it took.
-- **The app** counts opening it (its version, iPhone or iPad, iOS version), the Steam sign-in
-  being shown, put off, finished, cancelled or failed (with Steam's error number or a one-word
-  reason, and the kind of Steam Guard), signing out, the game's window coming up, the game update
-  check (updated, nothing new, or failed), and the renewal warning.
-- **The Windows companion** sends none.
-- **Never sent:** your Steam account, password or sign-in, Apple Account or team, email, device
-  name, file paths, or anything from the game.
-- **Turning them off:** **Settings > General > Share anonymous usage counts** in the macOS companion;
-  **Anonymous Usage Counts** in Pocket's settings.
-
 ## What has been tested
 
 As of 23 December 2026, played on an iPhone Duo (both screens) with iOS 27.2: signed in to Steam, in
@@ -294,10 +248,10 @@ the Steam overlay) and the game's share menu. [docs/status.md](docs/status.md) h
 
 ```bash
 cp local.env.example local.env          # DEVELOPER_DIR if Xcode is not the selected one; STEAM_USER
-python3 -m venv .venv && .venv/bin/pip install zstandard pymobiledevice3
+python3 -m venv .venv && .venv/bin/pip install zstandard
 .venv/bin/python tools/fetch_client.py  # the game from the Mac's Steam install, into client/
 tests/run.sh                            # every check that runs without a device
-tools/make_companion.sh --dmg           # build/Brighter Pocket Companion.app and .dmg
+tools/make_companion.sh                 # build/Brighter Pocket Companion.app
 ```
 
 The Windows companion: [docs/windows.md](docs/windows.md#building-it).
@@ -310,9 +264,9 @@ needs from iOS.
 |Path|What|
 |---|---|
 |`platform/`|Tolkara, unchanged, at the commit in `pocket/platform.lock`|
-|`pocket/`|Brighter Pocket: adapters, Steam sign-in and updates (`launcher/Pocket/`), the companion (`management/`), `patches/`|
+|`pocket/`|Brighter Pocket: adapters, Steam sign-in and updates (`launcher/Pocket/`), the companion for macOS (`management/`), the words both companions share (`companion/`), `patches/`|
 |`windows/`|the companion for Windows|
-|`tools/`|copy and check the client, prepare the tree, build the app and the companion|
+|`tools/`|prepare the tree, build the app and the companion, fetch and check the client|
 |`emulator/`|runs the client's startup on the Mac for checks|
 |`tests/`|`run.sh` and the tests it builds|
 |`client/`, `build/`|ignored: your copy of the game, and builds|

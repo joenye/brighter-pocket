@@ -2,7 +2,7 @@
 // file protected by the passphrase in SIGNING_PASSPHRASE, and the certificates that complete
 // its chain (the intermediate and the root) as PEM: the keychain will not export an identity
 // and certificates together. tools/give_signing_identity.sh hands both to Brighter Pocket on
-// the device, which keeps them in its keychain and signs a new build's page container itself
+// the device, which keeps them in its keychain and signs the game's page container itself
 // (launcher/Pocket/PocketLocalSigning.m). macOS may ask to allow the export of the key.
 //
 // usage: SIGNING_PASSPHRASE=... export_signing_identity TEAMID IDENTITY.p12 CHAIN.pem

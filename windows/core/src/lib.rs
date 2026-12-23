@@ -12,6 +12,7 @@ pub mod limit;
 pub mod problem;
 pub mod record;
 pub mod update;
+pub mod words;
 
 pub use problem::{Problem, Step};
 
