@@ -57,7 +57,11 @@ struct SyncState {
     counts: HashMap<u64, i64>, // semaphore -> count
     finished: HashSet<u32>,
     specific: HashMap<(u32, u64), u64>,
+    once: HashMap<u32, Vec<(u64, u64)>>, // thread -> the call_once functions it is in: (flag, return address)
 }
+
+/// Where a call_once's function returns to: an answer of the emulator's own.
+const ONCE_DONE: &str = "call_once's return";
 
 static START: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
 
@@ -470,6 +474,36 @@ pub fn register(r: &mut Registry) {
     });
     r.answer(&["__ZNSt3__118condition_variable10notify_oneEv"], |c| {
         notify(c, c.arg(0), 1);
+        Ok(None)
+    });
+    // __call_once(flag, argument, function), under std::call_once: the flag is 0, 1 while a thread
+    // runs the function (others wait), then all ones. The function runs in the caller's place and
+    // returns to ONCE_DONE, which returns to the caller. (One that throws is not answered.)
+    r.answer(&["__ZNSt3__111__call_onceERVmPvPFvS2_E"], |c| {
+        let (flag, argument, function, back) = (c.arg(0), c.arg(1), c.arg(2), c.lr());
+        let runtime = &c.m.runtime;
+        let (mut sync, _) = runtime.wait_until(c.m, runtime.lock(), None, |_| c.mem().u64(flag) != 1)?;
+        if c.mem().u64(flag) == u64::MAX {
+            return Ok(None);
+        }
+        c.mem().set_u64(flag, 1);
+        sync.once.entry(c.thread.id).or_default().push((flag, back));
+        drop(sync);
+        let done = c.m.slot_address(ONCE_DONE);
+        c.set(0, argument);
+        c.set(30, done);
+        c.jump(function);
+        Ok(None)
+    });
+    r.answer(&[ONCE_DONE], |c| {
+        let runtime = &c.m.runtime;
+        let mut sync = runtime.lock();
+        let (flag, back) = sync.once.get_mut(&c.thread.id).and_then(Vec::pop).expect("a call_once to return from");
+        c.mem().set_u64(flag, u64::MAX);
+        runtime.changed.notify_all();
+        drop(sync);
+        c.set(30, back);
+        c.jump(back);
         Ok(None)
     });
     r.answer(&["_pthread_cond_wait"], |c| {

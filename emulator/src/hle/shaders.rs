@@ -407,20 +407,23 @@ mod tests {
             eprintln!("no downloaded client: skipped");
             return;
         };
-        let mut total = 0;
         for number in SHADER_BUNDLES {
             let found = libraries(&app.join(format!("Contents/Resources/assetBundle{number}"))).unwrap();
-            total += found.len();
+            assert!(!found.is_empty(), "assetBundle{number} has no shader library");
             for library in &found {
                 assert_eq!(accepts(library, true), None);
                 // As the pinned Tolkara has them: every one refused (AIR 1.8 names no module size).
                 assert_eq!(accepts(library, false).as_deref(), Some("function record incomplete"));
             }
         }
-        assert_eq!(total, 536);
-        // tools/translate_shaders.py --keys: 500 keys; the SHA-256 of them sorted, one a line.
-        let keys: Vec<String> = distinct_libraries(&app).unwrap().into_keys().collect();
-        assert_eq!(keys.len(), 500);
-        assert_eq!(sha256_hex(keys.join("\n").as_bytes()), "921999a84c76fb6da495040448157b687417e4151e9773888fba724b3b585bdc");
+        // The same libraries whichever build of the game it is.
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let listed = std::process::Command::new(root.join(".venv/bin/python")).arg(root.join("tools/translate_shaders.py")).args(["--keys", "--client"]).arg(&app).output().unwrap();
+        assert!(listed.status.success(), "{}", String::from_utf8_lossy(&listed.stderr));
+        let listed = String::from_utf8(listed.stdout).unwrap();
+        let mut theirs: Vec<&str> = listed.lines().filter(|l| l.len() == 64 && l.bytes().all(|b| b.is_ascii_hexdigit())).collect();
+        theirs.sort_unstable();
+        let ours: Vec<String> = distinct_libraries(&app).unwrap().into_keys().collect();
+        assert_eq!(ours, theirs);
     }
 }

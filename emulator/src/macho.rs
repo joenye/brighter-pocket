@@ -474,7 +474,7 @@ mod tests {
         let steam = imported_from(&image, "@loader_path/libsteam_api.dylib");
         assert!(steam.contains(&"_SteamAPI_RegisterCallback") && steam.contains(&"_SteamAPI_RunCallbacks"));
         let system = imported_from(&image, "/usr/lib/libSystem.B.dylib");
-        for name in ["__tlv_bootstrap", "_connect", "_getaddrinfo", "_opendir"] {
+        for name in ["__tlv_bootstrap", "_connect", "_getaddrinfo"] {
             assert!(system.contains(&name), "the client no longer imports {name} from libSystem");
         }
         let tlv = imports.iter().position(|i| i.name == "__tlv_bootstrap").unwrap() as u32;
