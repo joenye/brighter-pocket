@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use idevice::lockdown::LockdownClient;
 use idevice::provider::{IdeviceProvider, UsbmuxdProvider};
+use idevice::installation_proxy::InstallationProxyClient;
 use idevice::usbmuxd::{Connection, UsbmuxdAddr, UsbmuxdConnection, UsbmuxdDevice};
 use idevice::{IdeviceError, IdeviceService, amfi::AmfiClient};
 use rootcause::prelude::*;
@@ -163,6 +164,24 @@ pub async fn pair(udid: &str) -> Result<bool, Report> {
         }
         Err(_) | Ok(Err(IdeviceError::PasswordProtected)) => Ok(false),
         Ok(Err(error)) => Err(report!(error).context("the device did not trust this PC").into_dynamic()),
+    }
+}
+
+/// Whether an app is on the device. None: it did not answer (locked, or gone), which says nothing.
+pub async fn has_app(udid: &str, bundle_id: &str) -> Option<bool> {
+    let ask = async {
+        let provider = provider(udid).await?;
+        let mut apps = InstallationProxyClient::connect(&provider).await?;
+        let found = apps.get_apps(None, Some(vec![bundle_id.to_owned()])).await?;
+        Ok::<_, Report>(found.contains_key(bundle_id))
+    };
+    match timeout(ANSWER, ask).await {
+        Ok(Ok(there)) => Some(there),
+        Ok(Err(error)) => {
+            tracing::debug!("the device did not say which apps it has: {error}");
+            None
+        }
+        Err(_) => None,
     }
 }
 

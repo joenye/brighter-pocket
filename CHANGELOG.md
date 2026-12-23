@@ -21,6 +21,7 @@ Set up from Windows
 
 - Brighter Pocket Companion is now on Windows too, in beta: install and renew Brighter Pocket from a PC, with no Mac or Xcode.
 - Set up from a PC, Brighter Pocket downloads the game from Steam on your phone, so it doesn't need to be on the computer.
+- The companion checks everything again when you come back to it, returns to any step that needs you, and has Start Over.
 - A game download or update that gets cut short now goes on where it stopped, and trying again reconnects to Steam first.
 - Signing in to Steam while the game runs now works at once, with no restart, even while a game update downloads.
 - Pocket stays signed in when Steam or your connection drops for a moment, and no longer mistakes itself for another device.

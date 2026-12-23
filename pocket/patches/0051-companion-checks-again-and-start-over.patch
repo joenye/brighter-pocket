@@ -1,0 +1,335 @@
+The companion checks everything again when the player comes back to it, and Start Over is in its window.
+
+- In front again, or as the Mac wakes: every check runs again (only the game in Steam was looked for), and the window goes
+  back to the first step that held and no longer does. An unplugged phone is not such a step: playing needs no cable.
+- What was kept as done is asked about: a team nothing on the Mac knows any more, Pocket deleted from the phone (and the
+  game with it) or the game removed there. A device that does not answer resets nothing.
+- The install, copy, play and library pages notice the phone connecting by themselves.
+- Start Over, until now in Settings > Advanced only, is under the steps and in the View menu, and checks everything again.
+
+Upstream candidate: Tolkara Management keeps the same ticks.
+
+--- a/management/App/Core/SetupModel.swift
++++ b/management/App/Core/SetupModel.swift
+@@ -55,6 +55,14 @@
+     var job: Job?
+     var lastJobs: [Job.Kind: Job] = [:]
+ 
++    // Checking everything
++    var checking = false
++    private var checkAgain = false
++    /// When everything was last checked; nil until the first time.
++    var checkedAll: Date?
++    /// The question before starting over is open.
++    var asksStartOver = false
++
+     init() {
+         // Brighter Pocket runs the game with Local signing only: Developer service is never offered or chosen.
+         if state.mode != .localSigning { state.mode = .localSigning }
+@@ -112,7 +120,8 @@
+     }
+ 
+     /// The installed build needs renewing now: Install is not done until it is.
+-    var renewalDue: Bool { state.installed != nil && Self.renewalDue(expiry: profileExpiry) }
++    /// (By the last check's time too, so that a window left open for days says it.)
++    var renewalDue: Bool { state.installed != nil && Self.renewalDue(expiry: profileExpiry, now: max(Date(), checkedAll ?? .distantPast)) }
+ 
+     var installIsCurrent: Bool {
+         guard let installed = state.installed, let source, let team = state.team, let device = state.device else { return false }
+@@ -204,13 +213,49 @@
+ 
+     // MARK: Checks
+ 
++    /// Everything, from the start. Asked for during a check, it goes round once more.
+     func refreshAll() async {
+-        await prepareSource()
+-        scanMembership()
+-        await checkMac()
++        guard job?.isRunning != true else { return }
++        guard !checking else { checkAgain = true; return }
++        checking = true
++        repeat {
++            checkAgain = false
++            await prepareSource()
++            scanMembership()
++            await checkMac()
++            await refreshDevices()
++            await checkTolkaraOnDevice()
++            if selection == .library { await readLibrary() }
++        } while checkAgain
++        checking = false
++        checkedAll = Date()
++    }
++
++    /// The window is in front again, or the Mac woke: what held before may not any more (Xcode updated or removed,
++    /// the team gone, Pocket deleted from the phone, its signature running out). Everything is checked again, and the
++    /// window goes back to the first step that no longer holds.
++    func cameBack() async {
++        findInSteam()
++        guard let last = checkedAll, Date().timeIntervalSince(last) > 10, !checking, job?.isRunning != true else { return }
++        let held = SetupStep.setup.filter(isComplete)
++        await refreshAll()
++        guard job?.isRunning != true else { return }
++        let unplugged = state.device != nil && selectedDevice?.available != true
++        if let lost = Self.lost(held: held, holds: isComplete, unplugged: unplugged, open: selection) { selection = lost }
++    }
++
++    /// The first step before the open one that held and no longer does. A phone that is only unplugged is not one:
++    /// the pages that need it say so, and playing needs no cable.
++    nonisolated static func lost(held: [SetupStep], holds: (SetupStep) -> Bool, unplugged: Bool, open: SetupStep) -> SetupStep? {
++        let before = SetupStep.setup.prefix { $0 != open }   // (all of them from the library)
++        return before.first { held.contains($0) && !holds($0) && !($0 == .iPad && unplugged) }
++    }
++
++    /// The phone comes and goes while a page that needs it is open: they notice by themselves.
++    func watchDevice() async {
++        guard [.install, .copy, .play, .library].contains(selection), checkedAll != nil, !checking, xcode != nil,
++              job?.isRunning != true, NSApp.isActive else { return }
+         await refreshDevices()
+-        await checkTolkaraOnDevice()
+-        if selection == .library { await readLibrary() }
+     }
+ 
+     func prepareSource() async {
+@@ -245,6 +290,8 @@
+             profileExpiry = MembershipScanner.expiry(team: team.id, bundleID: bundleID, in: MembershipScanner.provisioningProfiles())
+         }
+         scannedTeams = true
++        // A team that nothing on this Mac knows any more (signed out, its certificate gone) is not one to build with.
++        if let chosen = state.team, Self.isGone(chosen, known: teams) { state.team = nil }
+         // Keep the chosen team current; choose the only paid team by itself.
+         if let chosen = state.team, let fresh = teams.first(where: { $0.id == chosen.id }) {
+             if chosen.kind != .unknown || fresh.kind != .unknown { state.team = fresh }
+@@ -261,6 +308,11 @@
+         }
+     }
+ 
++    /// The chosen team is in nothing Xcode or the keychain keeps. One typed in by hand never was.
++    nonisolated static func isGone(_ chosen: DeveloperTeam, known: [DeveloperTeam]) -> Bool {
++        chosen.evidence != "Entered by you" && !known.contains { $0.id == chosen.id }
++    }
++
+     /// Opens the Team Check project in Xcode, so the user can choose their
+     /// team in its Signing & Capabilities editor (see TeamProbe).
+     func openTeamProbe() {
+@@ -324,6 +376,7 @@
+             devices = try await Devices.list(xcode: xcode)
+             deviceError = nil
+         } catch {
++            devices = []   // (what they were a moment ago says nothing now)
+             deviceError = error.localizedDescription
+         }
+         scannedDevices = true
+@@ -346,8 +399,21 @@
+     func checkTolkaraOnDevice() async {
+         guard let xcode, let device = selectedDevice, device.available, device.paired, let bundleID = state.effectiveBundleID else { return }
+         let installs = await Devices.tolkaraInstalls(on: device, xcode: xcode)
+-        tolkaraOnDevice = installs.contains(bundleID) ? true : await Devices.isInstalled(bundleID: bundleID, on: device, xcode: xcode)
+-        otherTolkara = installs.filter { $0 != bundleID }
++        let there: Bool? = installs?.contains(bundleID) == true ? true : await Devices.isInstalled(bundleID: bundleID, on: device, xcode: xcode)
++        guard device.id == state.device, bundleID == state.effectiveBundleID, job?.isRunning != true else { return }   // (another one was chosen meanwhile)
++        otherTolkara = (installs ?? []).filter { $0 != bundleID }
++        guard let there else { return }   // (locked, or it went: that says nothing about Pocket)
++        tolkaraOnDevice = there
++        if !there {
++            // Deleted on the device, and the game with it: both are to be done again.
++            if state.installed?.device == device.id, state.installed?.bundleID == bundleID { state.installed = nil }
++            if state.gameCopy?.device == device.id, state.gameCopy?.bundleID == bundleID { state.gameCopy = nil }
++            library = nil
++        } else if state.gameCopy != nil, copyIsCurrent, let folder = game?.deviceFolder,
++                  let files = try? await Devices.listFiles("Documents", recurse: false, bundleID: bundleID, device: device, xcode: xcode),
++                  !files.contains(where: { $0.isDirectory && $0.path == folder }) {
++            state.gameCopy = nil
++        }
+     }
+ 
+     /// Manage the Tolkara already on the device: its game, enrolment and
+@@ -657,7 +723,9 @@
+         }
+     }
+ 
++    /// From the first step, with nothing taken as done: the choices are forgotten and everything is checked again.
+     func startOver() {
++        guard job?.isRunning != true else { return }
+         let keep = (state.sourceOverride, state.checkForUpdates)
+         state = SetupState()
+         state.sourceOverride = keep.0
+@@ -666,6 +734,13 @@
+         // The team chosen in the Team Check project is a choice too.
+         try? FileManager.default.removeItem(at: TeamProbe.folder)
+         teamProbeOpened = false
++        teamProbeError = nil
++        (teams, scannedTeams) = ([], false)
++        (xcode, xcodeReady, sdkVersion, python, xcodegen, freeSpace, checkedMac) = (nil, nil, nil, nil, nil, nil, false)
++        (devices, deviceError, scannedDevices) = ([], nil, false)
++        (tolkaraOnDevice, otherTolkara, profileExpiry) = (nil, [], nil)
++        (library, libraryError) = (nil, nil)
+         selection = .welcome
++        Task { await refreshAll() }
+     }
+ }
+--- a/management/App/Core/Devices.swift
++++ b/management/App/Core/Devices.swift
+@@ -63,14 +63,14 @@
+     }
+ 
+     /// Copies of Tolkara on the device built by a developer, whatever their
+-    /// bundle ID: one installed by hand (tools/install.sh) can be adopted.
+-    static func tolkaraInstalls(on device: Device, xcode: XcodeInstallation) async -> [String] {
++    /// bundle ID: one installed by hand (tools/install.sh) can be adopted. Nil when the device did not answer.
++    static func tolkaraInstalls(on device: Device, xcode: XcodeInstallation) async -> [String]? {
+         let output = FileManager.default.temporaryDirectory.appendingPathComponent("devicectl-\(UUID().uuidString).json")
+         defer { try? FileManager.default.removeItem(at: output) }
+         guard let result = try? await Shell.run("/usr/bin/xcrun", ["devicectl", "device", "info", "apps", "--device", device.id,
+                                                                   "--quiet", "--json-output", output.path],
+                                                 environment: Toolchain.environment(xcode: xcode)), result.succeeded,
+-              let data = try? Data(contentsOf: output) else { return [] }
++              let data = try? Data(contentsOf: output) else { return nil }
+         return tolkaraInstalls(fromApps: data)
+     }
+ 
+@@ -83,15 +83,20 @@
+             .compactMap { $0["bundleIdentifier"] as? String }.sorted()
+     }
+ 
+-    static func isInstalled(bundleID: String, on device: Device, xcode: XcodeInstallation) async -> Bool {
++    /// Nil when the device did not answer: locked, or gone meanwhile.
++    static func isInstalled(bundleID: String, on device: Device, xcode: XcodeInstallation) async -> Bool? {
+         let output = FileManager.default.temporaryDirectory.appendingPathComponent("devicectl-\(UUID().uuidString).json")
+         defer { try? FileManager.default.removeItem(at: output) }
+         guard let result = try? await Shell.run("/usr/bin/xcrun", ["devicectl", "device", "info", "apps", "--device", device.id,
+                                                                   "--bundle-id", bundleID, "--quiet", "--json-output", output.path],
+                                                 environment: Toolchain.environment(xcode: xcode)), result.succeeded,
+-              let data = try? Data(contentsOf: output),
+-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+-              let apps = (root["result"] as? [String: Any])?["apps"] as? [[String: Any]] else { return false }
++              let data = try? Data(contentsOf: output) else { return nil }
++        return isInstalled(bundleID: bundleID, fromApps: data)
++    }
++
++    static func isInstalled(bundleID: String, fromApps data: Data) -> Bool? {
++        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
++              let apps = (root["result"] as? [String: Any])?["apps"] as? [[String: Any]] else { return nil }
+         return apps.contains { $0["bundleIdentifier"] as? String == bundleID }
+     }
+ 
+--- a/management/App/Views/ContentView.swift
++++ b/management/App/Views/ContentView.swift
+@@ -21,6 +21,16 @@
+                 }
+             }
+             .navigationSplitViewColumnWidth(min: 200, ideal: 220)
++            .safeAreaInset(edge: .bottom) {
++                Button { model.asksStartOver = true } label: {
++                    Label("Start Over…", systemImage: "arrow.counterclockwise").frame(maxWidth: .infinity, alignment: .leading)
++                }
++                .buttonStyle(.borderless)
++                .help("Set up again from the first step")
++                .disabled(!model.state.welcomed || model.job?.isRunning == true)
++                .padding(.horizontal, 18)
++                .padding(.vertical, 12)
++            }
+         } detail: {
+             Group {
+                 switch model.selection {
+@@ -40,10 +50,14 @@
+                     Button {
+                         Task { await model.refreshAll() }
+                     } label: {
+-                        Label("Check Again", systemImage: "arrow.clockwise")
++                        if model.checking {
++                            ProgressView().controlSize(.small).accessibilityLabel("Checking")
++                        } else {
++                            Label("Check Again", systemImage: "arrow.clockwise")
++                        }
+                     }
+                     .help("Check everything again (⌘R)")
+-                    .disabled(model.job?.isRunning == true)
++                    .disabled(model.job?.isRunning == true || model.checking)
+                 }
+             }
+         }
+@@ -52,8 +66,23 @@
+             WhatsNewView(section: WhatsNew.shared.notes, version: WhatsNew.shared.version)
+         }
+         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+-            // Back from Steam: look for the game again.
+-            model.findInSteam()
++            // Back from Steam, Xcode or days away.
++            Task { await model.cameBack() }
++        }
++        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
++            Task { await model.cameBack() }
++        }
++        .confirmationDialog("Start over?", isPresented: $model.asksStartOver) {
++            Button("Start Over", role: .destructive) { model.startOver() }
++        } message: {
++            StartOverMessage()
++        }
++        .task {
++            guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
++            while !Task.isCancelled {
++                try? await Task.sleep(for: .seconds(5))
++                await model.watchDevice()
++            }
+         }
+         .task {
+             // Unit tests host the app; they test the logic, not this Mac.
+@@ -69,6 +98,14 @@
+     }
+ }
+ 
++/// What Start Over does, wherever it is asked (here and in Settings).
++struct StartOverMessage: View {
++    @Environment(SetupModel.self) private var model
++    var body: some View {
++        Text("Everything is checked again from the first step, and your account, device and game folder are chosen again. Pocket and Brighter Shores stay on your \(model.deviceWord).")
++    }
++}
++
+ private struct SidebarRow: View {
+     var step: SetupStep
+     var status: StepStatus
+--- a/management/App/TolkaraManagementApp.swift
++++ b/management/App/TolkaraManagementApp.swift
+@@ -19,6 +19,9 @@
+             CommandGroup(after: .toolbar) {
+                 Button("Check Again") { Task { await model.refreshAll() } }
+                     .keyboardShortcut("r", modifiers: .command)
++                    .disabled(model.job?.isRunning == true || model.checking)
++                Button("Start Over…") { model.asksStartOver = true }
++                    .disabled(!model.state.welcomed || model.job?.isRunning == true)
+             }
+             CommandGroup(replacing: .help) {
+                 Button("What's New in Brighter Pocket Companion") { WhatsNew.shared.isShown = true }
+--- a/management/App/Views/InstallViews.swift
++++ b/management/App/Views/InstallViews.swift
+@@ -282,6 +282,7 @@
+                 }
+                 Section {
+                     Button("Start Over…", role: .destructive) { confirmReset = true }
++                        .disabled(model.job?.isRunning == true)
+                 } footer: {
+                     Text("Forgets your choices in this app. Nothing is removed from your iPad or iPhone.").foregroundStyle(.secondary)
+                 }
+@@ -293,7 +294,7 @@
+         .confirmationDialog("Start over?", isPresented: $confirmReset) {
+             Button("Start Over", role: .destructive) { model.startOver() }
+         } message: {
+-            Text("Brighter Pocket Companion forgets your team, device and game folder. Pocket and Brighter Shores stay on the device.")
++            StartOverMessage()
+         }
+     }
+ }
+--- a/management/App/Views/LibraryView.swift
++++ b/management/App/Views/LibraryView.swift
+@@ -10,7 +10,8 @@
+         StepPage(step: .library, summary: "Brighter Shores in Pocket on \(model.deviceName). Update it after Steam updated it on this Mac, or remove it to free space.") {
+             content
+         }
+-        .task(id: model.state.device) {
++        // (again as the device connects: its page then shows what is there, without a click)
++        .task(id: [model.state.device ?? "", model.selectedDevice?.available == true ? "connected" : ""]) {
+             if model.library?.deviceID != model.state.device || model.library == nil { await model.readLibrary() }
+         }
+         .confirmationDialog("Remove Brighter Shores from \(model.deviceName)?", isPresented: $confirmRemove,

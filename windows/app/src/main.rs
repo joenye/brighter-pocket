@@ -10,7 +10,7 @@ use pocket_setup::bundle::{self, AppInfo};
 use pocket_setup::device::{self, Devices};
 use pocket_setup::install::{self, Stage};
 use pocket_setup::limit::{self, Pulse, STALLED};
-use pocket_setup::record::{Installed, RecordFile, now};
+use pocket_setup::record::{Installed, Record, RecordFile, now};
 use pocket_setup::{Problem, Step, update};
 use rootcause::Report;
 use serde::Serialize;
@@ -105,12 +105,46 @@ struct Start {
 fn start(companion: State<'_, Companion>) -> Start {
     cancel(companion.clone());
     let record = companion.record.read();
-    Start {
-        version: companion.app.version.clone(),
-        email: record.email,
-        server: account::ANISETTE_SERVER,
-        installed: record.installed.iter().map(|(udid, i)| (udid.clone(), i.into())).collect(),
+    Start { version: companion.app.version.clone(), email: record.email.clone(), server: account::ANISETTE_SERVER, installed: shown(&record) }
+}
+
+type Everywhere = std::collections::BTreeMap<String, Shown>;
+fn shown(record: &Record) -> Everywhere {
+    record.installed.iter().map(|(udid, i)| (udid.clone(), i.into())).collect()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Look {
+    installed: Everywhere,
+    signed_in: bool,
+}
+
+/// What was true a while ago, looked at again: where Pocket is and until when, and, with `account`,
+/// whether Apple still takes the sign-in. Nothing while a sign-in or an install runs.
+#[tauri::command]
+async fn look(companion: State<'_, Companion>, account: bool) -> Outcome<Option<Look>> {
+    let Ok(mut session) = companion.session.try_lock() else { return Ok(None) };
+    let record = companion.record.read();
+    let connected = if record.installed.is_empty() { vec![] } else { device::list().await.devices };
+    let mut gone = vec![];
+    for device in connected.iter().filter(|d| d.trust == device::Trust::Trusted) {
+        if let Some(installed) = record.installed.get(&device.udid)
+            && installed.is_gone(device::has_app(&device.udid, &installed.bundle_id).await, now())
+        {
+            gone.push(device.udid.clone());
+        }
     }
+    if !gone.is_empty() {
+        let _ = companion.record.change(|record| record.installed.retain(|udid, _| !gone.contains(udid)));
+    }
+    if account
+        && let Some(held) = session.as_mut()
+        && !held.holds().await
+    {
+        *session = None;
+    }
+    Ok(Some(Look { installed: shown(&companion.record.read()), signed_in: session.is_some() }))
 }
 
 #[tauri::command]
@@ -291,6 +325,7 @@ fn main() {
             start,
             cancel,
             newer,
+            look,
             devices,
             pair,
             show_developer_mode,

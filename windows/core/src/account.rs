@@ -89,6 +89,9 @@ pub enum Answer {
 
 pub type Ask = Arc<dyn Fn(Question) -> BoxFuture<'static, Answer> + Send + Sync>;
 
+/// For Apple to say whether a sign-in still holds.
+const LOOK: std::time::Duration = std::time::Duration::from_secs(20);
+
 /// Said by a sign-in or install the player stopped (problem.rs shows nothing for it).
 pub const CANCELLED: &str = "cancelled by the player";
 
@@ -106,6 +109,14 @@ impl Session {
     }
     pub fn team_name(&self) -> String {
         name_of(&self.team)
+    }
+    /// Whether Apple still takes this sign-in. Only its own word ends it: a server that is busy or
+    /// out of reach says nothing about it.
+    pub async fn holds(&mut self) -> bool {
+        match tokio::time::timeout(LOOK, self.sideloader.get_dev_session().list_teams()).await {
+            Ok(Err(error)) => !crate::Problem::of(&error).signed_out,
+            Ok(Ok(_)) | Err(_) => true,
+        }
     }
     pub(crate) fn expects_certificate(&self, has: bool) {
         self.has_certificate.store(has, Ordering::Relaxed);

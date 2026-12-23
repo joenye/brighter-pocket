@@ -147,3 +147,46 @@ final class OneGameTests: XCTestCase {
         XCTAssertNil(state.gameCopy)
     }
 }
+
+/// Coming back to the window, and what no longer holds then (pocket/patches/0051).
+final class ComingBackTests: XCTestCase {
+    /// Every step held before; `gone`: the ones that no longer do.
+    func lost(_ gone: Set<SetupStep>, held: [SetupStep] = SetupStep.setup, unplugged: Bool = false, open: SetupStep) -> SetupStep? {
+        SetupModel.lost(held: held, holds: { !gone.contains($0) }, unplugged: unplugged, open: open)
+    }
+
+    func testTheWindowGoesBackToTheFirstStepThatNoLongerHolds() {
+        XCTAssertNil(lost([], open: .play))
+        XCTAssertEqual(lost([.mac, .install], open: .play), .mac)
+        XCTAssertEqual(lost([.install, .copy], open: .library), .install, "Pocket was deleted from the phone")
+        XCTAssertNil(lost([.copy], open: .install), "a later step is no reason to leave the open one")
+        XCTAssertNil(lost([.install], open: .install))
+    }
+
+    func testAStepThatNeverHeldMovesNothing() {
+        XCTAssertNil(lost([.game], held: [.welcome, .mac], open: .library), "looking at the library during the setup")
+    }
+
+    func testAnUnpluggedPhoneMovesNothing() {
+        XCTAssertNil(lost([.iPad], unplugged: true, open: .play))
+        XCTAssertEqual(lost([.iPad], open: .install), .iPad, "connected, and Developer Mode is off again")
+        XCTAssertEqual(lost([.iPad, .install], unplugged: true, open: .play), .install)
+    }
+
+    func testATeamNothingKnowsAnyMoreIsGone() {
+        let team = DeveloperTeam(id: "ABCDE12345", name: "Me", kind: .paid, evidence: "Signed in to Xcode")
+        let other = DeveloperTeam(id: "FGHIJ67890", name: "You", kind: .free, evidence: "Signed in to Xcode")
+        XCTAssertFalse(SetupModel.isGone(team, known: [other, team]))
+        XCTAssertTrue(SetupModel.isGone(team, known: [other]))
+        XCTAssertFalse(SetupModel.isGone(DeveloperTeam(id: "ABCDE12345", name: "Me", kind: .unknown, evidence: "Entered by you"), known: []))
+    }
+
+    func testOnlyAnAnswerSaysPocketIsNotThere() {
+        let apps = Data(#"{"result":{"apps":[{"bundleIdentifier":"local.tolkara.abcde12345","name":"Pocket"}]}}"#.utf8)
+        XCTAssertEqual(Devices.isInstalled(bundleID: "local.tolkara.abcde12345", fromApps: apps), true)
+        XCTAssertEqual(Devices.isInstalled(bundleID: "local.tolkara.other", fromApps: apps), false)
+        XCTAssertEqual(Devices.isInstalled(bundleID: "x", fromApps: Data(#"{"result":{"apps":[]}}"#.utf8)), false)
+        XCTAssertNil(Devices.isInstalled(bundleID: "x", fromApps: Data(#"{"error":{"code":1}}"#.utf8)))
+        XCTAssertNil(Devices.isInstalled(bundleID: "x", fromApps: Data()))
+    }
+}

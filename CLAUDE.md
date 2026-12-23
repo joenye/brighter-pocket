@@ -83,7 +83,7 @@ macOS ships. The emulator is Rust (edition 2024) over dynarmic, built by
   simulator only), the Metal adapter takes shader translations made for the simulator
   (patches 0007, 0008), and `PocketCompat.m` adds the presentation calls the simulator's Metal
   lacks.
-- `pocket/management/` and patches 0020 to 0023, 0034, 0037 to 0041: Tolkara Management made into Brighter Pocket
+- `pocket/management/` and patches 0020 to 0023, 0034, 0037 to 0041, 0051: Tolkara Management made into Brighter Pocket
   Companion (`tools/make_companion.sh`), with its own updates (Sparkle) and What's New from
   `CHANGELOG.md`; `VERSION` is its version. Releases are built, signed and attested by
   `.github/workflows/release.yml` (docs/releasing.md); never sign or publish one by hand. Patch 0028: opening the app starts the game (the library

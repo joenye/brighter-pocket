@@ -34,6 +34,12 @@ With a free Apple Account, come back once a week and choose **Renew Pocket**; mi
 is lost. A paid Apple Developer Program membership makes it once a year. Renew with the same Apple
 Account: with another, iOS sees a different app, and you get a second Pocket beside the first.
 
+**Coming back:** the companion checks everything again when its window is in front: the driver, the
+phone, whether Pocket is still on it and until when, and now and then whether Apple still takes your
+sign-in. If something no longer holds, it returns to that step. **Start Over** goes back to the first
+one; it keeps a sign-in Apple still takes (**Sign Out** is on its page) and changes nothing on the
+phone.
+
 **New versions:** the companion says when one is out and takes you to the download. Install it over
 the old one, then choose **Renew Pocket** to update the phone. The game and your settings stay.
 

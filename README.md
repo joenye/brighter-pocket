@@ -242,6 +242,9 @@ Then open Pocket and sign in to Steam, as above. To renew, run step 4 again.
 - **Brighter Shores open on another device:** Pocket asks, as Steam does; **Play Here** closes
   it there. Not Now keeps you signed in; Play Here is also in Pocket's settings.
 - **Pocket stops opening:** renew it (see above).
+- **Something changed since you set up** (another phone, Xcode, your Apple Account): open the
+  companion. It checks every step again when you come back to it and returns to the first one that
+  needs you. **Start Over**, under the steps, goes through them all again; Pocket and the game stay.
 - **The game doesn't start:** close Pocket in the app switcher and open it again. If it still
   fails, the screen says what to do and has **Share Bug Report**.
 - **Anything else:** in Pocket's settings, under **Help**, tap **Share Bug Report** and send the file

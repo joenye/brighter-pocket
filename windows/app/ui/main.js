@@ -7,16 +7,23 @@ const $ = (query) => document.querySelector(query);
 const $$ = (query) => [...document.querySelectorAll(query)];
 
 const STEPS = [["computer", "This PC"], ["device", "iPhone or iPad"], ["account", "Apple Account"], ["install", "Install"], ["play", "Play"]];
-const DAY = 86400;
-const state = { step: "computer", driver: null, devices: [], udid: null, picked: null, account: null, installed: {}, done: false, busy: false, asked: new Set(), pairing: new Set() };
+const MINUTE = 60_000;
+const state = { step: "computer", driver: null, devices: [], udid: null, picked: null, account: null, installed: {}, done: false, busy: false, away: 0, looked: 0, askedApple: 0, askedNewer: 0, asked: new Set(), pairing: new Set() };
 
 const device = () => state.devices.find((d) => d.udid === state.udid);
 // The one going on with stays chosen while it is unplugged: another never takes its place unasked.
 const pick = (d) => { if (d) { state.udid = d.udid; state.picked = d; } };
 const ready = (d) => Boolean(d && d.supported && d.trust === "trusted" && d.enoughSpace !== false);
-const finished = { computer: () => state.driver === true, device: () => ready(device()), account: () => Boolean(state.account), install: () => state.done, play: () => false };
+// Pocket installed from here on the chosen device, still there and not about to stop opening.
+const current = () => Boolean(state.done && state.installed[state.udid] && !state.installed[state.udid].renewalDue);
+const finished = { computer: () => state.driver === true, device: () => ready(device()), account: () => Boolean(state.account), install: current, play: () => false };
 // A step opens once every one before it is finished; Play, once Pocket is installed.
-const open = (step) => STEPS.slice(0, STEPS.findIndex(([id]) => id === step)).every(([id]) => finished[id]());
+const before = (step) => STEPS.slice(0, STEPS.findIndex(([id]) => id === step)).map(([id]) => id);
+const open = (step) => before(step).every((id) => finished[id]());
+// The first step before the open one that no longer holds. A device that is only unplugged is waited for where the
+// player is, and Play needs none of them while Pocket is current.
+const lost = () => state.step === "play" && current() ? undefined
+  : before(state.step).find((id) => !finished[id]() && !(id === "device" && state.picked && !device()) && !(id === "computer" && state.away < 2));
 const day = (seconds) => new Date(seconds * 1000).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
 
 function element(tag, properties = {}, ...children) {
@@ -40,6 +47,7 @@ function draw() {
     return element("li", { className: finished[id]() ? "done" : "" }, button);
   }));
   for (const section of $$("section")) section.classList.toggle("shown", section.dataset.step === state.step);
+  $("#start-over").disabled = state.busy;
   const now = device(), before = state.installed[state.udid], name = now?.name ?? state.picked?.name ?? before?.deviceName ?? "your device";
   // Signed with another account it is another app to iOS, beside the one that is there.
   const another = Boolean(before && state.account?.bundleId && before.bundleId !== state.account.bundleId), renews = before && !another;
@@ -105,6 +113,7 @@ async function watch() {
     const found = await invoke("devices").catch(() => null);
     if (found) {
       state.driver = found.driver;
+      state.away = found.driver ? 0 : state.away + 1;   // (once can be the driver starting again)
       state.devices = found.devices;
       if (!device() && !state.picked) state.udid = (found.devices.find(ready) ?? found.devices[0])?.udid ?? null;
       const now = device();
@@ -118,10 +127,40 @@ async function watch() {
         state.asked.add(now.udid);
         invoke("show_developer_mode", { udid: now.udid }).catch(() => state.asked.delete(now.udid));
       }
-      draw();
+      goBack();
     }
+    if (Date.now() - state.looked > 10 * MINUTE) await look(false);
   }
   setTimeout(watch, 2000);
+}
+
+// To the first step that no longer holds, when there is one: the window never goes on from what was true before.
+function goBack() {
+  const step = !state.busy && !$("dialog[open]") && lost();
+  if (step) go(step); else draw();
+}
+
+// What the device and the driver don't say by themselves, looked at again: where Pocket is and until when, whether
+// Apple still takes the sign-in (`apple`: only as the player comes back), and whether there is a newer companion.
+async function look(apple) {
+  if (state.busy) return;
+  const now = Date.now(), account = Boolean(apple && state.account);
+  state.looked = now;
+  if (account) state.askedApple = now;
+  const signedIn = state.account, found = await invoke("look", { account }).catch(() => null);
+  if (found && !state.busy) {
+    state.installed = found.installed;
+    if (!found.signedIn && state.account === signedIn) state.account = null;
+    goBack();
+  }
+  if (now - state.askedNewer > 360 * MINUTE) {
+    state.askedNewer = now;
+    showNewer(await invoke("newer").catch(() => null));
+  }
+}
+function showNewer(version) {
+  $("#newer").hidden = !version;
+  $("#newer b").textContent = `Version ${version} is out`;
 }
 
 // What a problem's details may quote and nobody else should see: an email, and the Windows user's name in a path.
@@ -205,6 +244,7 @@ $("#sign-in").onsubmit = async (event) => {
   button.textContent = "Signing In\u2026";
   await busy(async () => {
     state.account = await invoke("sign_in", { email: $("#email").value, password, server: $("#server").value });
+    state.askedApple = Date.now();
     go("install");
   });
   $("#password").value = "";
@@ -224,6 +264,14 @@ $("#install").onclick = async () => {
   $("#progress").hidden = true;
 };
 $("#again").onclick = () => { state.done = false; state.picked = null; go("device"); };
+// From the first step, with nothing taken as done. A sign-in that Apple still takes is kept: Sign Out is on its page.
+$("#start-over").onclick = () => {
+  Object.assign(state, { done: false, picked: null, udid: null, looked: 0 });
+  state.asked.clear();
+  state.pairing.clear();
+  go("computer");
+  look(true);
+};
 for (const stop of $$(".stop")) stop.onclick = () => invoke("cancel");
 $("#copy").onclick = () => navigator.clipboard.writeText($("#problem pre").textContent).then(() => { $("#copy").textContent = "Copied"; });
 $("#problem").onclose = () => { $("#copy").textContent = "Copy Bug Report"; };
@@ -234,6 +282,7 @@ for (const button of $$("[data-next]")) button.onclick = () => {
 };
 // A browser's keys and menu have no place here: loading the page again would lose where the player is.
 addEventListener("keydown", (event) => { if (event.key === "F5" || (event.ctrlKey && ["r", "p", "f", "g"].includes(event.key.toLowerCase()))) event.preventDefault(); });
+addEventListener("focus", () => { if (state.version && Date.now() - state.looked > 10_000) look(Date.now() - state.askedApple > 30 * MINUTE); });
 addEventListener("contextmenu", (event) => { if (!event.target.closest("input, pre")) event.preventDefault(); });
 
 invoke("start").then((start) => {
@@ -243,8 +292,5 @@ invoke("start").then((start) => {
   $("#server").value = start.server;
   draw();
   watch();
-  return invoke("newer");
-}).then((version) => {
-  $("#newer").hidden = !version;
-  $("#newer b").textContent = `Version ${version} is out`;
+  look(false);
 });

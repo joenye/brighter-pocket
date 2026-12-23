@@ -24,7 +24,14 @@ pub struct Installed {
     pub free: bool,
 }
 
+/// A device lists an app it has just been given only after a moment.
+const SETTLED: u64 = 5 * 60;
+
 impl Installed {
+    /// `there`: what the device says of the app (device::has_app). Deleted on it, there is nothing to renew.
+    pub fn is_gone(&self, there: Option<bool>, now: u64) -> bool {
+        there == Some(false) && now >= self.installed + SETTLED
+    }
     pub fn renewal_due(&self, now: u64) -> bool {
         self.expires <= now + RENEW_WITHIN
     }
@@ -96,6 +103,22 @@ mod tests {
         assert_eq!(read.installed["udid"], installed);
         fs::write(&file.path, "{").unwrap();
         assert_eq!(file.read(), Record::default());
+    }
+
+    #[test]
+    fn only_a_device_that_says_so_has_lost_pocket() {
+        let installed = Installed {
+            device_name: String::new(),
+            version: String::new(),
+            bundle_id: String::new(),
+            installed: DAY,
+            expires: 8 * DAY,
+            free: true,
+        };
+        assert!(installed.is_gone(Some(false), 2 * DAY));
+        assert!(!installed.is_gone(Some(true), 2 * DAY));
+        assert!(!installed.is_gone(None, 2 * DAY), "it did not answer");
+        assert!(!installed.is_gone(Some(false), DAY + 60), "just installed");
     }
 
     #[test]
