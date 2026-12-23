@@ -3,7 +3,7 @@
 platform's tools/package_ipa.sh builds it, named Brighter Pocket; or, with --simulator,
 the same app for the iOS Simulator (tools/run_simulator.py runs it).
 
-usage: tools/build_ios.py [--simulator] [--companion windows] [--for-client [DIR]] [--write-plan]
+usage: tools/build_ios.py [--simulator] [--companion windows] [--for-client [DIR]] [--write-plan [FILE]]
                           [--out PATH] [--name "Pocket"]
 
 Needs Xcode (DEVELOPER_DIR in local.env when xcode-select names another developer
@@ -184,7 +184,7 @@ def sign(app: Path, build: Path, simulator: bool) -> None:
 
 
 def compatibility_libraries(tree: Path, tools: dict, app: Path, executable: Path | None, plan: Path | None = None,
-                            write_plan: bool = False) -> None:
+                            write_plan: Path | None = None) -> None:
     """The platform's own builder, as tools/build_emulated_guest.sh runs it: generic (one adapter
     per translation/<Framework>, resolved by name on the device), or made for one executable
     (tools/classify.py plans each import; the library map goes to Guest/libraries.json, and an
@@ -211,13 +211,13 @@ def compatibility_libraries(tree: Path, tools: dict, app: Path, executable: Path
             cwd=tree)
         shutil.copy2(work / "map.json", guest / "libraries.json")
         if write_plan:
-            PLAN.parent.mkdir(parents=True, exist_ok=True)
+            write_plan.parent.mkdir(parents=True, exist_ok=True)
             planned = {"libraries": json.loads((work / "map.json").read_text()), "imports": json.loads((work / "surface.json").read_text())}
             # The SDK by a name of its own: build_shims.py puts its own in place of whatever the plan calls it,
             # and where this Mac keeps Xcode is nobody's business.
             text = json.dumps(planned, indent=1, sort_keys=True).replace(str(common.sdk_path("iphoneos")), "/SDK")
-            PLAN.write_text(text + "\n")
-            print(f"wrote {PLAN.relative_to(common.ROOT)}")
+            write_plan.write_text(text + "\n")
+            print(f"wrote {write_plan}")
         command = [sys.executable, "tools/build_shims.py", tools["shims"], str(work / "surface.json"), str(app / "Frameworks")]
     result = subprocess.run(command, cwd=tree, env=tools["env"], capture_output=True, text=True)
     if result.returncode:
@@ -226,7 +226,7 @@ def compatibility_libraries(tree: Path, tools: dict, app: Path, executable: Path
 
 
 def build(out: Path | None, name: str, executable: Path | None, simulator: bool, windows: bool = False,
-          write_plan: bool = False) -> Path:
+          write_plan: Path | None = None) -> Path:
     """Builds the app; returns the .ipa (device) or the .app (simulator)."""
     tools = toolchain(simulator)
     build_dir = common.BUILD / tools["build"]
@@ -288,8 +288,8 @@ def main() -> None:
                         help="make the compatibility libraries for the downloaded client (default: the newest) "
                              "instead of generic ones")
     parser.add_argument("--companion", choices=["windows"], help="the app the companion for Windows carries")
-    parser.add_argument("--write-plan", action="store_true",
-                        help="with --for-client: write what the client imports to windows/imports.json")
+    parser.add_argument("--write-plan", nargs="?", type=Path, const=PLAN, metavar="FILE",
+                        help="with --for-client: write what the client imports to windows/imports.json, or to FILE")
     args = parser.parse_args()
     if args.write_plan and not args.for_client:
         parser.error("--write-plan needs --for-client")

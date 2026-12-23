@@ -177,8 +177,9 @@ static NSString *FailureText(NSError *error) {
         }
         [self onMain:^{ self.done = done; self.total = total; [self changed]; }];
         if (!self.gameRunning)
-            Progress([NSString stringWithFormat:first ? @"Downloading Brighter Shores %@… %.0f of %.0f MB. Keep Pocket open." : @"Updating to %@… %.0f of %.0f MB",
-                                                label ?: @"Steam's build", done / 1e6, total / 1e6],
+            // (two lines at most: PocketLoadingView's message)
+            Progress(first ? [NSString stringWithFormat:@"Downloading Brighter Shores… %.0f of %.0f MB. Keep Pocket open.", done / 1e6, total / 1e6]
+                           : [NSString stringWithFormat:@"Updating to %@… %.0f of %.0f MB", label ?: @"Steam's build", done / 1e6, total / 1e6],
                      @(total ? (double)done / total : 1));
     } cancelled:^BOOL { return self.cancel; } error:error];
     [self onMain:giveBack];

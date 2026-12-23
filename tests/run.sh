@@ -106,9 +106,8 @@ step "every import of the client has a provider"
 "$PY" tools/analyze_client.py --out "$OUT/client-surface.md"
 
 step "the companion for Windows has the client's imports (windows/imports.json)"
-cp windows/imports.json "$OUT/imports.json"
-"$PY" tools/build_ios.py --companion windows --for-client --write-plan --out "$OUT/BrighterPocket-windows.ipa" > /dev/null
-cmp windows/imports.json "$OUT/imports.json" || { echo "it changed: commit windows/imports.json as it is now"; exit 1; }
+"$PY" tools/build_ios.py --companion windows --for-client --write-plan "$OUT/imports.json" --out "$OUT/BrighterPocket-windows.ipa" > /dev/null
+"$PY" tests/windows_plan_check.py windows/imports.json "$OUT/imports.json"
 
 step "Tolkara's loader places the staged client"
 "$PY" tools/stage_client.py --out "$OUT/stage" > /dev/null
