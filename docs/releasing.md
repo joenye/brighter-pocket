@@ -1,47 +1,61 @@
 # Releasing Brighter Pocket Companion
 
-The companion is the Mac app players download (README.md, "Set up"). A release is built on
-GitHub, from the tagged commit, by `.github/workflows/release.yml`: nothing is built or signed
-on a personal Mac. The approach follows Slashplayed's companion, made simpler: no Pages site
-(the appcast is a release asset) and one download.
+The companion is the app players download, for macOS and for Windows (README.md, "Installation").
+A release is both, built on GitHub from the tagged commit by `.github/workflows/release.yml`:
+nothing is built or signed on a personal computer. The approach follows Slashplayed's companion, made
+simpler: no Pages site (the appcast is a release asset) and one download for each system.
 
 ## What a release is
 
 On a `v*` tag, with no one to approve it (Joe, 2026-11-13: it runs by itself):
 
-1. `tools/release/release.sh` builds the companion from the tag (`tools/make_companion.sh`),
+1. The tag is checked against `VERSION` and CHANGELOG.md, then `.github/workflows/windows.yml`
+   builds the companion for Windows: the Pocket app it carries on macOS, then its tests, its
+   licences and its installer on Windows. That part holds no secrets and signs nothing: the
+   installer has no Windows certificate, which README.md and docs/windows.md say. CI runs the same
+   file on every push. If it fails, nothing is released.
+2. `tools/release/release.sh` builds the Mac companion from the tag (`tools/make_companion.sh`),
    signs Sparkle's parts and the app with the project's Developer ID and the hardened runtime,
    notarizes and staples the app, puts it in `Brighter-Pocket-Companion.dmg`, signs, notarizes
    and staples that, and signs it for Sparkle with the EdDSA key.
-2. It writes `appcast.xml` (the one item, this version's CHANGELOG.md section as its notes),
-   `notes.md` and `SHA256SUMS`.
-3. The workflow attests the DMG's build provenance (`actions/attest-build-provenance`): a
-   signed statement, kept by GitHub, that this file was built by this workflow from this
+3. It writes `appcast.xml` (the one item, this version's CHANGELOG.md section as its notes),
+   `notes.md` and `SHA256SUMS`, to which the workflow adds the Windows installer's checksum.
+4. The workflow attests both downloads' build provenance (`actions/attest-build-provenance`): a
+   signed statement, kept by GitHub, that these files were built by this workflow from this
    commit.
-4. It creates the GitHub release with the DMG, `appcast.xml` and `SHA256SUMS`.
+5. It creates the GitHub release with the DMG, `Brighter-Pocket-Companion-Setup.exe`, `appcast.xml`
+   and `SHA256SUMS`, all at once.
 
-The DMG's name never changes, so `releases/latest/download/Brighter-Pocket-Companion.dmg` is
-always the newest (the site links there), and every installed companion reads
-`releases/latest/download/appcast.xml`: publishing the release is what offers the update.
+The downloads' names never change, so `releases/latest/download/Brighter-Pocket-Companion.dmg` and
+`.../Brighter-Pocket-Companion-Setup.exe` are always the newest (the site links there). Every
+installed Mac companion reads `releases/latest/download/appcast.xml`, and the Windows one asks where
+`releases/latest` leads: publishing the release is what offers the update.
 
 ## Making one
 
 1. Set the version in `VERSION` (x.y.z), and the same in `pocket/layer.env`
-   (`TOLKARA_APP_VERSION`, the app's own; builds refuse the two differing).
+   (`TOLKARA_APP_VERSION`, the app's own; builds refuse the two differing) and in
+   `windows/Cargo.toml` (then `cargo update --workspace --offline` there, for its lock file; a test
+   refuses the two differing).
 2. In `CHANGELOG.md`, move what is under `## [Unreleased]` into `## [x.y.z] - YYYY-MM-DD`
    with today's date. Write it for players: what changed and where, a headline of a few words
    under the heading, then one line a change (`tools/check_changelog.py` checks the form; the
    release refuses a section out of it). It is the one source of the notes: the companion shows
    this section after it updates, Sparkle in the update prompt, GitHub as the release's notes, and
-   brighteratlas.com's What's New is generated from it (step 6).
+   brighteratlas.com's What's New is generated from it (step 7).
 3. Try it: `tools/release/release.sh --unsigned` (the same steps, ad hoc, no notarization or
-   Sparkle signature) writes `build/release/`.
-4. Commit, then tag and push the tag: `git tag -s vx.y.z -m "Brighter Pocket Companion x.y.z"`,
+   Sparkle signature) writes `build/release/`. The Windows installer is an artifact of any CI run,
+   `windows-companion`.
+4. If the game has been updated since the last release, run `tests/run.sh` with the current client
+   (`tools/fetch_client.py`): it fails when the game imports something new, which the app for Windows
+   needs in `windows/imports.json` (docs/windows.md). The runners have no client, so nothing there
+   notices.
+5. Commit, then tag and push the tag: `git tag -s vx.y.z -m "Brighter Pocket Companion x.y.z"`,
    `git push origin vx.y.z`.
-5. Nothing else: the run starts by itself. It checks the tag is `v` + `VERSION`, that the
+6. Nothing else: the run starts by itself. It checks the tag is `v` + `VERSION`, that the
    CHANGELOG section is dated, and that no release of that tag exists yet; to run again, delete
    the release first.
-6. Once it is published, in brighter-atlas: `node scripts/pocket/notes.ts` (writes
+7. Once it is published, in brighter-atlas: `node scripts/pocket/notes.ts` (writes
    `webapp/notes/pocket.md` from this CHANGELOG.md, for the released versions only), commit and
    deploy. The site's release gate (`node scripts/release.ts`) refuses a deploy whose Brighter
    Pocket notes differ from this file or lag the latest release, so the two cannot drift.
@@ -87,17 +101,20 @@ The release script refuses to run when the private key is not the public key's o
 ## How a player can check a download
 
 - **Built here, from this source.** `gh attestation verify Brighter-Pocket-Companion.dmg -R
-  joenye/brighter-pocket` checks GitHub's provenance statement: it names the workflow, the
-  tag and the commit the DMG was built from.
-- **Unchanged since.** `shasum -a 256 Brighter-Pocket-Companion.dmg` matches the release's
-  `SHA256SUMS`; macOS checks the Developer ID signature and Apple's notarization on opening.
+  joenye/brighter-pocket` (or `Brighter-Pocket-Companion-Setup.exe`) checks GitHub's provenance
+  statement: it names the workflow, the tag and the commit the file was built from.
+- **Unchanged since.** `shasum -a 256 Brighter-Pocket-Companion.dmg`, or in PowerShell
+  `Get-FileHash Brighter-Pocket-Companion-Setup.exe`, matches the release's `SHA256SUMS`; macOS
+  checks the Developer ID signature and Apple's notarization on opening. Windows has no signature to
+  check: these two are what there is.
 - **Or no download at all.** Build the companion from a checkout (`tools/make_companion.sh`),
   after reading or having anything review the code.
 
-Whichever companion they use, it builds Brighter Pocket itself from the source it carries
+Whichever Mac companion they use, it builds Brighter Pocket itself from the source it carries
 (the prepared tree, in the app's Resources as `Tolkara-source.tar.gz`), on their own Mac,
 with their own Apple Account: the app on their phone is always their own build. Settings >
-Advanced can point it at a checkout instead.
+Advanced can point it at a checkout instead. The Windows companion can't build it: it carries the
+app built in the same run, and signs it on the player's PC with their Apple Account.
 
 ## Updates in the companion
 
@@ -106,3 +123,6 @@ installing; Settings turns the automatic checks off, and the app menu has Check 
 A build without a public key (any local build until the key is committed, and forks) has
 updates off and says so in the menu and Settings. After an update, the companion shows the
 new version's CHANGELOG section once; Help > What's New shows it again.
+
+The Windows companion has no updater: when a newer release is out it says so, with a button to the
+releases page. The new installer replaces the old version and keeps its sign-in details.

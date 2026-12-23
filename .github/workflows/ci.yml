@@ -90,3 +90,9 @@ jobs:
           name: companion-unsigned
           path: build/release/
           retention-days: 7
+
+  # The companion for Windows, tested and built as the release does it, unsigned.
+  windows:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/windows.yml

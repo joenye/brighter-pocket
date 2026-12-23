@@ -1,15 +1,17 @@
-# A Brighter Pocket Companion release on a v* tag: tools/release/release.sh builds it from this
-# commit, signs it with the project's Developer ID, notarizes and staples it, signs the disk
-# image for Sparkle and writes the appcast; then the DMG gets a build-provenance attestation
-# (anyone can check it was built here, from this tag: gh attestation verify
-# Brighter-Pocket-Companion.dmg -R joenye/brighter-pocket) and the GitHub release is made
-# with the DMG, appcast.xml and SHA256SUMS. The companion reads
-# releases/latest/download/appcast.xml, so publishing the release is what offers the update.
-# docs/releasing.md has the secrets and the steps.
+# A Brighter Pocket Companion release on a v* tag, for macOS and Windows, both from this commit:
+# windows.yml builds the Windows installer (unsigned, no secrets); then tools/release/release.sh
+# builds the Mac companion, signs it with the project's Developer ID, notarizes and staples it,
+# signs the disk image for Sparkle and writes the appcast. Both downloads get a build-provenance
+# attestation (anyone can check they were built here, from this tag: gh attestation verify
+# Brighter-Pocket-Companion.dmg -R joenye/brighter-pocket) and the GitHub release is made with
+# them, appcast.xml and SHA256SUMS, all at once. The Mac companion reads
+# releases/latest/download/appcast.xml and the Windows one asks which release is the latest, so
+# publishing the release is what offers the update. docs/releasing.md has the secrets and the
+# steps.
 #
-# The job runs in the `release` environment, which holds every signing secret and is limited
-# to v* tags; no one approves a run (Joe, 2026-11-13), so a pushed tag releases at once. Only
-# the owner pushes tags. Never add a pull_request(_target) trigger.
+# The release job runs in the `release` environment, which holds every signing secret and is
+# limited to v* tags; no one approves a run (Joe, 2026-11-13), so a pushed tag releases at once.
+# Only the owner pushes tags. Never add a pull_request(_target) trigger.
 name: Release
 
 on:
@@ -32,20 +34,20 @@ env:
   DEVELOPER_ID_CA_SHA256: f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a
 
 jobs:
-  release:
-    runs-on: macos-26
-    environment: release
-    timeout-minutes: 90
+  # First, and in seconds: a tag that cannot be released stops here.
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
-      contents: write      # gh release create
-      id-token: write      # the attestation
-      attestations: write  # the attestation
+      contents: read
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
       - name: Check the tag
+        id: tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -63,7 +65,29 @@ jobs:
             echo "::error::Release $GITHUB_REF_NAME already exists. Delete it before running again."
             exit 1
           fi
-          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: check
+    permissions:
+      contents: read
+    uses: ./.github/workflows/windows.yml
+
+  release:
+    needs: [check, windows]
+    runs-on: macos-26
+    environment: release
+    timeout-minutes: 90
+    permissions:
+      contents: write      # gh release create
+      id-token: write      # the attestation
+      attestations: write  # the attestation
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Select Xcode
         run: |
@@ -144,9 +168,24 @@ jobs:
           SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
         run: RELEASE_TAG="$GITHUB_REF_NAME" tools/release/release.sh
 
+      # After release.sh, which starts build/release afresh.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-companion
+          path: build/release
+
+      - name: Its checksum beside the disk image's
+        working-directory: build/release
+        run: |
+          set -euo pipefail
+          shasum -a 256 Brighter-Pocket-Companion-Setup.exe >> SHA256SUMS
+          shasum -a 256 -c SHA256SUMS
+
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: build/release/Brighter-Pocket-Companion.dmg
+          subject-path: |
+            build/release/Brighter-Pocket-Companion.dmg
+            build/release/Brighter-Pocket-Companion-Setup.exe
 
       - name: Create the GitHub release
         env:
@@ -155,7 +194,9 @@ jobs:
           set -euo pipefail
           gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag \
             --title "Brighter Pocket Companion $VERSION" --notes-file build/release/notes.md \
-            build/release/Brighter-Pocket-Companion.dmg build/release/appcast.xml build/release/SHA256SUMS
+            "build/release/Brighter-Pocket-Companion.dmg#Brighter-Pocket-Companion.dmg (macOS)" \
+            "build/release/Brighter-Pocket-Companion-Setup.exe#Brighter-Pocket-Companion-Setup.exe (Windows, beta)" \
+            build/release/appcast.xml build/release/SHA256SUMS
 
       - name: Clean up signing material
         if: always()
