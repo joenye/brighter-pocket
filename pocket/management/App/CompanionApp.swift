@@ -57,6 +57,7 @@ private struct UpdateCommand: View {
 }
 
 enum Links {
+    static let developerMode = URL(string: "https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device")!
     static let guide = URL(string: "https://github.com/joenye/brighter-pocket#set-up")!
     static let building = URL(string: "https://github.com/joenye/brighter-pocket/blob/main/docs/building.md")!
     static let compatibility = URL(string: "https://github.com/joenye/brighter-pocket/blob/main/docs/status.md")!

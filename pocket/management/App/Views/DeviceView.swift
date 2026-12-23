@@ -52,6 +52,7 @@ struct DeviceView: View {
                                           "Tap **Restart**. Your \(model.deviceWord) says Developer Mode lowers its security: that is Apple's standard wording. It only lets apps you built yourself run.",
                                           "After the restart, unlock it, tap **Turn On**, and type your passcode.",
                                           "This page notices by itself when it is done."])
+                    Link("Apple's guide to Developer Mode", destination: Links.developerMode)
                     Text("Don't see Developer Mode?").font(.subheadline.weight(.semibold)).padding(.top, 4)
                     NumberedSteps(steps: ["Keep your \(model.deviceWord) connected and unlocked.",
                                           "Click **Open Xcode**, then choose **Window > Devices and Simulators** in the menu bar.",

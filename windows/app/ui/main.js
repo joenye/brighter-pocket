@@ -8,7 +8,7 @@ const $$ = (query) => [...document.querySelectorAll(query)];
 
 const STEPS = [["computer", "This PC"], ["device", "iPhone or iPad"], ["account", "Apple Account"], ["install", "Install"], ["play", "Play"]];
 const MINUTE = 60_000;
-const state = { step: "computer", driver: null, devices: [], udid: null, picked: null, account: null, installed: {}, done: false, busy: false, away: 0, looked: 0, askedApple: 0, askedNewer: 0, asked: new Set(), pairing: new Set() };
+const state = { step: "computer", driver: null, devices: [], udid: null, picked: null, account: null, installed: {}, done: false, busy: false, away: 0, looked: 0, askedApple: 0, askedNewer: 0, asked: new Set(), pairing: new Set(), developerMode: {} };
 
 const device = () => state.devices.find((d) => d.udid === state.udid);
 // The one going on with stays chosen while it is unplugged: another never takes its place unasked.
@@ -53,7 +53,7 @@ function draw() {
   const another = Boolean(before && state.account?.bundleId && before.bundleId !== state.account.bundleId), renews = before && !another;
   const when = {
     driver: state.driver === true, "no-driver": state.driver === false, "signed-in": Boolean(state.account), "signed-out": !state.account,
-    developerModeOff: now?.developerMode === false, free: Boolean(before?.free),
+    developerModeOff: state.developerMode[state.udid] === false, free: Boolean(before?.free),
   };
   for (const part of $$("[data-when]")) part.hidden = !when[part.dataset.when];
   for (const button of $$("[data-next]")) button.disabled = !{ driver: state.driver, device: ready(now), account: state.account }[button.dataset.next];
@@ -116,6 +116,8 @@ async function watch() {
       state.away = found.driver ? 0 : state.away + 1;   // (once can be the driver starting again)
       state.devices = found.devices;
       if (!device() && !state.picked) state.udid = (found.devices.find(ready) ?? found.devices[0])?.udid ?? null;
+      // As last told: it turns on with a restart, and there is still a Turn On to tap after it.
+      for (const d of found.devices) if (d.developerMode !== null) state.developerMode[d.udid] = d.developerMode;
       const now = device();
       // One question at a time, and after a Don't Trust none until the device is connected again.
       for (const udid of state.pairing) if (!found.devices.some((d) => d.udid === udid)) state.pairing.delete(udid);
@@ -308,6 +310,7 @@ addEventListener("contextmenu", (event) => { if (!event.target.closest("input, p
 function phoneStep({ when, text }) {
   const step = element("li", {}, ...text.split("**").map((part, i) => i % 2 ? element("b", { textContent: part }) : part));
   if (when) step.dataset.when = when;
+  if (when === "developerModeOff") step.append(" ", element("button", { className: "link", textContent: "Apple's guide", onclick: () => invoke("open", { page: "developer-mode" }) }));
   return step;
 }
 

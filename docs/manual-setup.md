@@ -13,7 +13,8 @@ You also need a Mac with Apple silicon on macOS 26.6 or later, [Homebrew](https:
 (**Xcode > Settings > Apple Accounts**).
 
 1. **Connect your phone**, unlock it and tap **Trust**. Turn on **Developer Mode** in
-   **Settings > Privacy & Security** and let it restart.
+   **Settings > Privacy & Security**, let it restart, then tap **Turn On**
+   ([Apple's guide](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)).
 2. **Get the code**, in Terminal:
 
    ```bash
@@ -76,7 +77,8 @@ install Pocket, so these steps use it too.
 5. **Choose Install Pocket.**
 6. **Allow it on the phone.** With a free account, the first time: **Settings > General > VPN & Device
    Management**, tap your account, then **Trust**. Then turn on **Developer Mode** in
-   **Settings > Privacy & Security** and let it restart.
+   **Settings > Privacy & Security**, let it restart, then tap **Turn On**
+   ([Apple's guide](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)).
 7. **Open Pocket and sign in to Steam.** The game downloads (about 1 GB, so use Wi-Fi) and starts.
 
 **To renew**, once a week with a free account or once a year with a paid one, connect the phone, open the

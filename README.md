@@ -131,8 +131,8 @@ Accounts** (**+**, **Apple Account**). Your free "Personal Team" appears there; 
 2. **Follow the steps in the app.** Each one checks itself and turns green; click **Continue**.
    - **This Mac** checks for Xcode and installs a small build helper.
    - **Apple Account** finds your account in Xcode.
-   - **iPhone or iPad**: connect it, unlock it and tap **Trust**. Turn on **Developer Mode** on
-     the phone (**Settings > Privacy & Security > Developer Mode**, then **Restart**, **Turn On**
+   - **iPhone or iPad**: connect it, unlock it and tap **Trust**. Turn on [**Developer Mode**](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)
+     on the phone (**Settings > Privacy & Security > Developer Mode**, then **Restart**, **Turn On**
      and your passcode).
    - **Install** builds and installs the app (a few minutes the first time; keep the phone
      connected and unlocked). macOS asks whether `export_signing_identity` may use a key in

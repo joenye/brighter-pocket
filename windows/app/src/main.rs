@@ -312,6 +312,7 @@ async fn install(app: AppHandle, companion: State<'_, Companion>, udid: String) 
 fn open(app: AppHandle, page: &str) {
     let url = match page {
         "apple-devices" => "https://apps.microsoft.com/detail/9NP83LWLPZ9K",
+        "developer-mode" => "https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device",
         "apple-terms" => "https://www.apple.com/legal/sla/",
         "apple-account" => "https://account.apple.com",
         "guide" => "https://github.com/joenye/brighter-pocket/blob/main/docs/windows.md",
