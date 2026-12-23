@@ -216,15 +216,19 @@ async fn log_in(email: &str, password: &str, server: &str, ask: &Ask) -> Result<
     }
 }
 
-/// Work with a signed-in account that a busy server cut short, begun again: it sends no password.
-async fn through_busy<T>(mut work: impl AsyncFnMut() -> Result<T, Report>) -> Result<T, Report> {
-    let mut tries = 0;
-    loop {
-        tries += 1;
-        match work().await {
-            Err(error) if tries < TRIES && busy(&error.to_string()) => tokio::time::sleep(WAIT * tries.min(4)).await,
-            done => return done,
+/// How often a busy server cut short what is asked with a signed-in account, which sends no password.
+#[derive(Default)]
+struct Patience(u32);
+
+impl Patience {
+    /// Waits, when `failure` is a busy server's; else gives it back.
+    async fn wait(&mut self, failure: Report) -> Result<(), Report> {
+        self.0 += 1;
+        if self.0 >= TRIES || !busy(&failure.to_string()) {
+            return Err(failure);
         }
+        tokio::time::sleep(WAIT * self.0.min(4)).await;
+        Ok(())
     }
 }
 
@@ -237,8 +241,19 @@ pub async fn sign_in(email: &str, password: &str, team: Option<&str>, server: Op
         bail!("the anisette server's address must start with https://");
     }
     let mut account = log_in(&email, password, server, &ask).await?;
-    let mut developer = through_busy(async || DeveloperSession::from_account(&mut account).await).await?;
-    let teams = through_busy(async || developer.list_teams().await).await?;
+    let mut patience = Patience::default();
+    let mut developer = loop {
+        match DeveloperSession::from_account(&mut account).await {
+            Ok(developer) => break developer,
+            Err(error) => patience.wait(error).await?,
+        }
+    };
+    let teams = loop {
+        match developer.list_teams().await {
+            Ok(teams) => break teams,
+            Err(error) => patience.wait(error).await?,
+        }
+    };
     let team = choose_team(teams, team, &ask).await?;
     let has_certificate = Arc::new(AtomicBool::new(false));
     let has = has_certificate.clone();
@@ -368,20 +383,20 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_busy_server_is_waited_for_and_a_refusal_is_not() {
-        let mut left = 3;
-        let done = through_busy(async || {
-            left -= 1;
-            if left > 0 { Err(report!("502 Bad Gateway").into_dynamic()) } else { Ok(left) }
-        });
-        assert_eq!(done.await.unwrap(), 0);
-        let mut asked = 0;
-        let refused: Result<(), _> = through_busy(async || {
-            asked += 1;
-            Err(report!("Developer error 1102").into_dynamic())
-        })
-        .await;
-        assert!(refused.is_err() && asked == 1);
+    async fn a_busy_server_is_waited_for_a_while_and_a_refusal_is_not() {
+        let mut patience = Patience::default();
+        for _ in 1..TRIES {
+            assert!(patience.wait(report!("502 Bad Gateway").into_dynamic()).await.is_ok());
+        }
+        assert!(patience.wait(report!("502 Bad Gateway").into_dynamic()).await.is_err());
+        assert!(Patience::default().wait(report!("Developer error 1102").into_dynamic()).await.is_err());
+    }
+
+    /// The app runs it on any thread; without this, only the app's own build says when it can't.
+    #[test]
+    fn a_sign_in_can_move_between_threads() {
+        fn movable(_: impl Send) {}
+        movable(sign_in("", "", None, None, Arc::new(|_| panic!("asked"))));
     }
 
     /// Against Apple and the anisette server, with a new address that is nobody's: both answer, and
