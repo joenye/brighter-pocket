@@ -11,7 +11,7 @@ Brighter Pocket runs the game's own macOS version on iOS, unmodified, through
 [Wine](https://www.winehq.org) or [Proton](https://github.com/ValveSoftware/Proton) on Linux). It's
 the same idea as [GameNative](https://gamenative.app) on Android, which Fen Research has told
 players they're welcome to use ([reference](#references)). You install it from a macOS device or a
-Windows PC (beta) with the free **Brighter Pocket Companion**, then play on the phone, where the app
+Windows PC (new) with the free **Brighter Pocket Companion**, then play on the phone, where the app
 is called **Pocket**.
 
 [Website](https://brighteratlas.com/pocket) · [Demo video](https://youtu.be/mTfPaKSjt6o) ·
@@ -20,7 +20,7 @@ is called **Pocket**.
 - [Features](#features)
 - [How it works](#how-it-works)
 - [Verify it yourself](#verify-it-yourself)
-- [Installation](#installation): [from macOS](#from-macos), [from Windows](#from-windows-beta) or
+- [Installation](#installation): [from macOS](#from-macos), [from Windows](#from-windows) or
   [by hand](#manual-setup)
 - [Updates and renewing](#updates-and-renewing)
 - [If something goes wrong](#if-something-goes-wrong)
@@ -145,7 +145,7 @@ Accounts** (**+**, **Apple Account**). Your free "Personal Team" appears there; 
    the sign-in in the Steam Mobile app or type the Steam Guard code. You're not asked again. The game
    downloads from Steam (about 1 GB, so use Wi-Fi) and starts.
 
-### From Windows (beta)
+### From Windows
 
 **Brighter Pocket Companion for Windows** installs and renews Brighter Pocket with no Mac and no
 Xcode. It's new, so please
@@ -167,7 +167,7 @@ Xcode. It's new, so please
 4. **Open Pocket and sign in to Steam.** The game downloads from Steam on the phone (about 1 GB, so
    use Wi-Fi) and starts.
 
-[docs/windows.md](docs/windows.md) has the whole guide.
+[docs/windows.md](docs/windows.md#manual-steps) has the steps written out, and the whole guide.
 
 ### Manual setup
 
@@ -239,10 +239,9 @@ delete the companion and `~/Library/Application Support/Brighter Pocket Companio
 
 As of 23 December 2026, played on an iPhone Duo (both screens) with iOS 27.2: signed in to Steam, in
 the world, at up to 120 fps. A player's free Apple Account build works on an iPhone 14 Pro Max with
-iOS 27.0.1 (since 0.9.1). Every change is checked on the Mac (`tests/run.sh`). Not yet tried on a
-real device: a setup from Windows (its parts are tested, the whole is why it's a beta), iPads (only
-in the simulator), a game update arriving, long sessions. Known gaps: in-game purchases (they need
-the Steam overlay) and the game's share menu. [docs/status.md](docs/status.md) has the full record.
+iOS 27.0.1 (since 0.9.1). Every change is checked on the Mac (`tests/run.sh`). Known gaps: in-game
+purchases (they need the Steam overlay) and the game's share menu. [docs/status.md](docs/status.md)
+has the full record: what has been tested, how, and what is left.
 
 ## For developers
 

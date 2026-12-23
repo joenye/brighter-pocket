@@ -178,7 +178,7 @@ jobs:
           gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag \
             --title "Brighter Pocket Companion $VERSION" --notes-file build/release/notes.md \
             "build/release/Brighter-Pocket-Companion.dmg#Brighter-Pocket-Companion.dmg (macOS)" \
-            "build/release/Brighter-Pocket-Companion-Setup.exe#Brighter-Pocket-Companion-Setup.exe (Windows, beta)" \
+            "build/release/Brighter-Pocket-Companion-Setup.exe#Brighter-Pocket-Companion-Setup.exe (Windows)" \
             build/release/appcast.xml build/release/SHA256SUMS
 
       - name: Clean up signing material

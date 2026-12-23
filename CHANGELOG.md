@@ -19,7 +19,7 @@ most 200 characters), for players, with no dashes, emoji or exclamation marks.
 
 Set up from Windows
 
-- Brighter Pocket Companion is now on Windows too, in beta: install and renew Brighter Pocket from a PC, with no Mac or Xcode.
+- Brighter Pocket Companion is now on Windows too: install and renew Brighter Pocket from a PC, with no Mac or Xcode.
 - Pocket now downloads the game from Steam on your phone, so a Mac or PC needs neither Steam nor the game to set it up.
 - Pocket and its companion no longer send any usage counts.
 - The companion checks everything again when you come back to it, returns to any step that needs you, and has Start Over.

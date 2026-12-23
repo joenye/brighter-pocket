@@ -3,9 +3,8 @@
 Brighter Pocket Companion for Windows (`windows/`) installs Pocket on an iPhone or iPad from a PC,
 with no Mac and no Xcode.
 
-**It's a beta.** Its parts are tested ([docs/status.md](status.md) says how), but it was released
-before anyone had set up a real iPhone or iPad with it from start to finish. If a step fails, please
-[open an issue](https://github.com/joenye/brighter-pocket/issues) with what **Details** says.
+**It's new.** If a step fails, please
+[open an issue](https://github.com/joenye/brighter-pocket/issues) with what **Copy Bug Report** gives you.
 
 ## What you need
 
@@ -17,7 +16,11 @@ before anyone had set up a real iPhone or iPad with it from start to finish. If 
   [make one](https://account.apple.com) just for this.
 - A Steam account that owns Brighter Shores. The game doesn't need to be on the PC.
 
-## Setting up
+## Manual steps
+
+The companion guides you through all of this and checks each step. Here it is written out. On a PC
+only the companion can sign and install Pocket, so these steps use it too; doing it without a
+companion takes [a Mac](../README.md#manual-setup).
 
 1. Download
    [Brighter-Pocket-Companion-Setup.exe](https://github.com/joenye/brighter-pocket/releases/latest/download/Brighter-Pocket-Companion-Setup.exe)
