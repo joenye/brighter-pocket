@@ -1,0 +1,101 @@
+Keep the game's sound, and so the app in the background, through other apps' sound and calls.
+
+With UIBackgroundModes "audio" (patch 0026) iOS keeps the app running while its sound plays. The
+adapters' session did not mix, so a video or music in another app interrupted it: the sound stopped,
+iOS suspended the app and its connection to the game's servers was gone. Nothing started the sound
+again after an interruption either, a call for one. The session mixes with others now, and the output
+units the game started start again when an interruption is over or the player comes back. A player's
+own music also goes on while they play. Upstream candidate: brand-free, for any game with sound.
+
+--- a/translation/AudioToolbox/Output.m
++++ b/translation/AudioToolbox/Output.m
+@@ -50,6 +50,50 @@
+     AudioComponent component=AudioComponentInstanceGetComponent(unit);
+     return component && !AudioComponentGetDescription(component,&description) && description.componentType==kAudioUnitType_Output && description.componentSubType==kAudioUnitSubType_RemoteIO;
+ }
++// The game's sound keeps the app running while the player is in another app (UIBackgroundModes audio), so nothing may
++// end it for good. The session mixes: a video in the other app plays beside the game instead of interrupting it, which
++// stopped the game's sound and had iOS suspend the app, its connection to the game's servers with it. What still
++// interrupts (a call, an alarm) is over at some point: the units the game started, and has not stopped, start again
++// then, or when the player comes back.
++static BOOL activateSession(NSError **error) {
++    AVAudioSession *session=AVAudioSession.sharedInstance;
++    return [session setCategory:AVAudioSessionCategoryPlayback withOptions:AVAudioSessionCategoryOptionMixWithOthers error:error] && [session setActive:YES error:error];
++}
++static NSMutableSet<NSValue *> *playing(void) {
++    static NSMutableSet<NSValue *> *units;static dispatch_once_t once;
++    dispatch_once(&once,^{units=[NSMutableSet new];});
++    return units;
++}
++static void playAgain(const char *why) {
++    static dispatch_queue_t queue;static dispatch_once_t once;
++    dispatch_once(&once,^{queue=dispatch_queue_create("audio.play-again",DISPATCH_QUEUE_SERIAL);});
++    dispatch_async(queue,^{
++        OSStatus (*start)(AudioUnit)=native("AudioOutputUnitStart");
++        OSStatus (*get)(AudioUnit,AudioUnitPropertyID,AudioUnitScope,AudioUnitElement,void *,UInt32 *)=native("AudioUnitGetProperty");
++        @synchronized(playing()) {   // (a unit the game stops or disposes of waits for this)
++            for(NSValue *unit in playing()) {
++                UInt32 running=0,size=sizeof running;
++                if(get && !get(unit.pointerValue,kAudioOutputUnitProperty_IsRunning,kAudioUnitScope_Global,0,&running,&size) && running)continue;
++                NSError *error=nil;BOOL active=activateSession(&error);
++                OSStatus s=start?start(unit.pointerValue):-4;
++                AKLogC("audio started again (%s) session=%d error_code=%ld status=%d",why,active,(long)error.code,(int)s);
++            }
++        }
++    });
++}
++static void keepPlaying(void) {
++    static dispatch_once_t once;
++    dispatch_once(&once,^{
++        NSNotificationCenter *center=NSNotificationCenter.defaultCenter;
++        [center addObserverForName:AVAudioSessionInterruptionNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
++            BOOL ended=[note.userInfo[AVAudioSessionInterruptionTypeKey] unsignedIntegerValue]==AVAudioSessionInterruptionTypeEnded;
++            AKLogC("audio interruption %s",ended?"ended":"began");
++            if(ended)playAgain("interruption over");
++        }];
++        // (an interruption's end is not always told; by name: this adapter does not link UIKit)
++        [center addObserverForName:@"UIApplicationDidBecomeActiveNotification" object:nil queue:nil usingBlock:^(__unused NSNotification *note) { playAgain("app in front"); }];
++    });
++}
+ static OSStatus defaultOutput(UInt32 *device) {
+     static OSStatus (*get)(UInt32,UInt32 *,void *);static dispatch_once_t once;
+     dispatch_once(&once,^{void *library=dlopen("/System/Library/Frameworks/CoreAudio.framework/CoreAudio",RTLD_NOW|RTLD_LOCAL);get=library?dlsym(library,"AudioHardwareGetProperty"):NULL;});
+@@ -62,8 +106,7 @@
+     AudioComponentDescription mapped=*description;
+     if(mapped.componentType==kAudioUnitType_Output && (mapped.componentSubType=='ahal' || mapped.componentSubType=='def ')) {
+         mapped.componentSubType=kAudioUnitSubType_RemoteIO;
+-        NSError *error=nil;AVAudioSession *session=AVAudioSession.sharedInstance;
+-        BOOL active=[session setCategory:AVAudioSessionCategoryPlayback error:&error] && [session setActive:YES error:&error];
++        NSError *error=nil;BOOL active=activateSession(&error);
+         AKLog(@"audio playback session active=%d error_code=%ld",active,(long)error.code);
+     }
+     AudioComponent component=f(previous,&mapped);
+@@ -125,11 +168,17 @@
+ }
+ OSStatus AudioOutputUnitStart(AudioUnit unit) {
+     OSStatus (*f)(AudioUnit)=native(__func__);OSStatus s=f?f(unit):-4;AKLogC("audio start status=%d",(int)s);
++    if(!s && remoteOutput(unit)) { keepPlaying();@synchronized(playing()) { [playing() addObject:[NSValue valueWithPointer:unit]]; } }
+     AVAudioSession *session=AVAudioSession.sharedInstance;
+     AKLog(@"audio route types=%@ volume=%.2f sample_rate=%.0f channels=%lu",[session.currentRoute.outputs valueForKey:@"portType"],session.outputVolume,session.sampleRate,(unsigned long)session.outputNumberOfChannels);
+     return s;
+ }
++OSStatus AudioOutputUnitStop(AudioUnit unit) {
++    @synchronized(playing()) { [playing() removeObject:[NSValue valueWithPointer:unit]]; }
++    OSStatus (*f)(AudioUnit)=native(__func__);OSStatus s=f?f(unit):-4;AKLogC("audio stop status=%d",(int)s);return s;
++}
+ OSStatus AudioComponentInstanceDispose(AudioComponentInstance instance) {
++    @synchronized(playing()) { [playing() removeObject:[NSValue valueWithPointer:instance]]; }
+     OSStatus (*f)(AudioComponentInstance)=native(__func__);OSStatus s=f?f(instance):-4;
+     if(!s && renderProbes)@synchronized(renderProbes) { [renderProbes removeObjectForKey:[NSValue valueWithPointer:instance]]; }
+     return s;
+--- a/translation/CoreAudio/Hardware.m
++++ b/translation/CoreAudio/Hardware.m
+@@ -9,7 +9,7 @@
+ static NSString *outputName(void) {
+     AVAudioSession *session=AVAudioSession.sharedInstance; NSError *error=nil;
+     if(![session.category isEqualToString:AVAudioSessionCategoryPlayback] || session.sampleRate<=0 || !session.currentRoute.outputs.count)
+-        if(![session setCategory:AVAudioSessionCategoryPlayback error:&error] || ![session setActive:YES error:&error])return nil;
++        if(![session setCategory:AVAudioSessionCategoryPlayback withOptions:AVAudioSessionCategoryOptionMixWithOthers error:&error] || ![session setActive:YES error:&error])return nil;
+     NSArray *outputs=session.currentRoute.outputs;
+     return outputs.count?[(AVAudioSessionPortDescription *)outputs.firstObject portName]:nil;
+ }
