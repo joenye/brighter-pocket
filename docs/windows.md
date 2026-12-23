@@ -1,37 +1,13 @@
-# Setting up from Windows
+# Brighter Pocket Companion for Windows
 
-Brighter Pocket Companion for Windows (`windows/`) installs Pocket on an iPhone or iPad from a PC,
-with no Mac and no Xcode.
+The companion for Windows (`windows/`) installs and renews Pocket on an iPhone or iPad from a PC, with no
+Mac and no Xcode. To set it up, see [From Windows](../README.md#from-windows), or each step written out
+in [Manual setup](manual-setup.md#from-windows).
 
 **It's new.** If a step fails, please
 [open an issue](https://github.com/joenye/brighter-pocket/issues) with what **Copy Bug Report** gives you.
 
-## What you need
-
-- A PC with Windows 10 or 11 (64-bit), and Apple's free
-  [Apple Devices](https://apps.microsoft.com/detail/9NP83LWLPZ9K) app (or iTunes): it brings the
-  driver that reaches the phone.
-- An iPhone or iPad on iOS 17 or later, about 2 GB free, and a cable that carries data.
-- An Apple Account. A free one works, and it doesn't have to be the one on the phone: you can
-  [make one](https://account.apple.com) just for this.
-- A Steam account that owns Brighter Shores. The game doesn't need to be on the PC.
-
-## Manual steps
-
-The companion guides you through all of this and checks each step. Here it is written out. On a PC
-only the companion can sign and install Pocket, so these steps use it too; doing it without a
-companion takes [a Mac](../README.md#manual-setup).
-
-1. Download
-   [Brighter-Pocket-Companion-Setup.exe](https://github.com/joenye/brighter-pocket/releases/latest/download/Brighter-Pocket-Companion-Setup.exe)
-   and open it. It isn't signed with a Windows certificate, so Windows may say it "protected your
-   PC": choose **More info**, then **Run anyway**. ([Check the download](../README.md#verify-it-yourself)
-   first if you like.)
-2. Follow its steps: Apple's driver, your iPhone or iPad (tap **Trust**), your Apple Account (with
-   the code Apple sends), then **Install Pocket**.
-3. On the phone: trust your Apple Account in **Settings > General > VPN & Device Management** (free
-   accounts, the first time) and turn on **Developer Mode** in **Settings > Privacy & Security**.
-4. Open Pocket and sign in to Steam. The game downloads from Steam (about 1 GB) and starts.
+## Renewing and updating
 
 With a free Apple Account, come back once a week and choose **Renew Pocket**; miss one and nothing
 is lost. A paid Apple Developer Program membership makes it once a year. Renew with the same Apple

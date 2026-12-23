@@ -167,34 +167,11 @@ Xcode. It's new, so please
 4. **Open Pocket and sign in to Steam.** The game downloads from Steam on the phone (about 1 GB, so
    use Wi-Fi) and starts.
 
-[docs/windows.md](docs/windows.md#manual-steps) has the steps written out, and the whole guide.
+[docs/windows.md](docs/windows.md) has more about it: what it keeps, removing it, how it works.
 
 ### Manual setup
 
-Everything the macOS companion does is a script here, so you can do it yourself in Terminal. You need
-the same things as [from macOS](#from-macos), plus [Homebrew](https://brew.sh).
-
-1. **Get the source and XcodeGen:**
-
-   ```bash
-   git clone https://github.com/joenye/brighter-pocket && cd brighter-pocket
-   brew install xcodegen
-   ```
-
-2. **Your settings:** `cp local.env.example local.env`, then set:
-   - `DEVELOPMENT_TEAM`: your team ID (Xcode > Settings > Apple Accounts);
-   - `DEVICE`: your phone's ID, from `xcrun devicectl list devices`;
-   - `TOLKARA_BUNDLE_ID`: any name unique to you, such as `com.yourname.pocket`;
-   - `TOLKARA_SIGNING=personal`, with a free Apple Account.
-
-3. **Build and install Pocket**, with the phone connected and unlocked:
-
-   ```bash
-   python3 tools/prepare.py && (cd build/platform && tools/install.sh)
-   ```
-
-Then open Pocket and sign in to Steam, as above. To renew, run step 3 again.
-[docs/building.md](docs/building.md) has the other options.
+[docs/manual-setup.md](docs/manual-setup.md) has every step written out, from macOS or Windows.
 
 ## Updates and renewing
 
