@@ -121,7 +121,7 @@ SLIDE=280000000   # any page-aligned slide: the launcher's arena is never at the
 step "the app's own Local signing makes the Mac's page container (host)"
 "$PY" "$OUT/platform/tools/build_signed_container.py" --guest "$EXECUTABLE" --platform ios --sign none \
     --output "$PWD/$OUT/mac-container.dylib" | sed 's/^/  /'
-xcrun clang -fobjc-arc -O1 -g -Wall -Wextra -Werror -iquote "$OUT/platform/launcher/Pocket" \
+xcrun clang -fobjc-arc -O1 -g -Wall -Wextra -Werror -Wno-nullability-completeness -iquote "$OUT/platform/launcher/Pocket" \
     -framework Foundation -framework Security tests/local_signing_test.m -o "$OUT/local_signing_test"
 mkdir -p "$OUT/local-signing"
 "$OUT/local_signing_test" "$EXECUTABLE" "$OUT/mac-container.dylib" "$OUT/local-signing" > "$OUT/local-signing.log" 2>&1 \
