@@ -11,6 +11,17 @@ pub fn build_dir() -> PathBuf {
     root().join("build")
 }
 
+/// The adapters tools/build_ios.py built, in the app it made.
+pub fn frameworks() -> PathBuf {
+    build_dir().join("ios/Payload/BrighterPocket.app/Frameworks")
+}
+
+/// The Python the repository's tools run with, as tests/run.sh chooses it.
+pub fn python() -> PathBuf {
+    let own = root().join(".venv/bin/python");
+    setting("PYTHON").map(PathBuf::from).unwrap_or_else(|| if own.is_file() { own } else { "python3".into() })
+}
+
 /// Where the client sits inside a downloaded depot, and its executable inside the app bundle.
 pub const DEPOT_APP: &str = "x64arm64/Brighter Shores.app";
 pub const BUNDLE_EXECUTABLE: &str = "Contents/MacOS/Brighter Shores";

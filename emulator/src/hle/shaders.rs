@@ -11,6 +11,8 @@ use std::path::Path;
 
 use sha2::{Digest, Sha256};
 
+use crate::macho::uleb;
+
 /// assetBundle4 holds the fragment shaders, assetBundle7 the vertex shaders.
 pub const SHADER_BUNDLES: [u32; 2] = [4, 7];
 
@@ -33,7 +35,7 @@ fn bytes(b: &[u8], from: u64, count: u64) -> &[u8] {
 
 /// The SHA-256 of `data` in lowercase hex: the adapter's name for a library.
 pub fn sha256_hex(data: &[u8]) -> String {
-    Sha256::digest(data).iter().map(|byte| format!("{byte:02x}")).collect()
+    crate::report::hex(&Sha256::digest(data))
 }
 
 /// LibraryContainer.m airMinor(): legacy containers 2, 3, 5 hold AIR 2.0, 2.1, 2.3; current
@@ -214,21 +216,6 @@ pub fn accepts(b: &[u8], air1_libraries: bool) -> Option<String> {
     None
 }
 
-/// A LEB128 number at `at`, and where the next one starts.
-fn varint(b: &[u8], mut at: usize) -> Result<(u64, usize), String> {
-    let (mut value, mut shift) = (0u64, 0u32);
-    loop {
-        let byte = *b.get(at).ok_or("a varint runs past the header")?;
-        at += 1;
-        if shift < 64 {
-            value |= ((byte & 0x7F) as u64) << shift;
-        }
-        shift += 7;
-        if byte & 0x80 == 0 {
-            return Ok((value, at));
-        }
-    }
-}
 
 /// One zstd frame's contents.
 fn decompress(frame: &[u8]) -> Result<Vec<u8>, String> {
@@ -245,12 +232,12 @@ pub fn libraries(bundle: &Path) -> Result<Vec<Vec<u8>>, String> {
     let header_size = u32::from_be_bytes(data.get(..4).ok_or(format!("{name}: no header"))?.try_into().unwrap()) as usize;
     let header = decompress(data.get(4..4 + header_size).ok_or(format!("{name}: the header runs past the file"))?)
         .map_err(|e| format!("{name}: header: {e}"))?;
-    let (count, mut at) = varint(&header, 0)?;
+    let (count, mut at) = uleb(&header, 0)?;
     let mut start = 4 + header_size;
     let mut found = Vec::new();
     for index in 0..count {
         let length;
-        (length, at) = varint(&header, at)?;
+        (length, at) = uleb(&header, at)?;
         let frame = data.get(start..start + length as usize).ok_or(format!("{name} object {index}: runs past the file"))?;
         let object = decompress(frame).map_err(|e| format!("{name} object {index}: {e}"))?;
         start += length as usize;
@@ -388,13 +375,6 @@ mod tests {
     }
 
     #[test]
-    fn reads_varints() {
-        assert_eq!(varint(&[0x05], 0), Ok((5, 1)));
-        assert_eq!(varint(&[0xE5, 0x8E, 0x26], 0), Ok((624485, 3)));
-        assert!(varint(&[0x80], 0).is_err());
-    }
-
-    #[test]
     fn hashes_as_sha256() {
         assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
@@ -417,8 +397,8 @@ mod tests {
             }
         }
         // The same libraries whichever build of the game it is.
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        let listed = std::process::Command::new(root.join(".venv/bin/python")).arg(root.join("tools/translate_shaders.py")).args(["--keys", "--client"]).arg(&app).output().unwrap();
+        let root = crate::settings::root();
+        let listed = std::process::Command::new(crate::settings::python()).arg(root.join("tools/translate_shaders.py")).args(["--keys", "--client"]).arg(&app).output().unwrap();
         assert!(listed.status.success(), "{}", String::from_utf8_lossy(&listed.stderr));
         let listed = String::from_utf8(listed.stdout).unwrap();
         let mut theirs: Vec<&str> = listed.lines().filter(|l| l.len() == 64 && l.bytes().all(|b| b.is_ascii_hexdigit())).collect();

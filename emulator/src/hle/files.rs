@@ -406,13 +406,6 @@ pub fn prepare(m: &Machine, app: &Path) -> Result<(), String> {
     state(m).lock().unwrap().vfs = Vfs::new(app);
     Ok(())
 }
-pub fn finish(_m: &Machine) {}
-pub fn problems(_m: &Machine) -> Vec<String> {
-    Vec::new()
-}
-pub fn sections(_m: &Machine) -> Vec<(String, Vec<String>)> {
-    Vec::new()
-}
 
 /// Whether a path exists (a bundle path on the host, or the container's).
 pub fn exists(m: &Machine, path: &str) -> bool {

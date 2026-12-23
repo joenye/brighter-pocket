@@ -1,5 +1,4 @@
-//! A real Steam session for --steam-live, as tests/emulate/steam_session.py has it: the app's
-//! session core (pocket/launcher/Pocket/PocketSteam.c, linked by build.rs), signed in with the
+//! A real Steam session for --steam-live: the app's own session core (pocket/launcher/Pocket/PocketSteam.c, linked by build.rs), signed in with the
 //! refresh token DepotDownloader remembers for the account, over a direct connection from this
 //! machine as the phone's own would be. The bridge the game's Steam library reaches then answers
 //! with the account's Steam ID, persona name and real web API tickets, as the phone's session would.
@@ -28,7 +27,7 @@ const LOGGING_ON: c_int = 2; // PocketSteamStatus
 const ONLINE: c_int = 3;
 const LOGGED_OFF: c_int = 5;
 const LOGGED_IN_ELSEWHERE: c_int = 6; // EResult
-const TICKET_SIZE: usize = 2560;
+pub const TICKET_SIZE: usize = 2560;
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 #[repr(C)]
@@ -566,16 +565,9 @@ fn token_in(config: &[u8], account: &str) -> Option<String> {
 }
 
 fn varint(data: &[u8], i: &mut usize) -> Option<u64> {
-    let (mut value, mut shift) = (0u64, 0);
-    loop {
-        let byte = *data.get(*i)?;
-        *i += 1;
-        value |= u64::from(byte & 127).checked_shl(shift)?;
-        shift += 7;
-        if byte < 128 {
-            return Some(value);
-        }
-    }
+    let (value, next) = crate::macho::uleb(data, *i).ok()?;
+    *i = next;
+    Some(value)
 }
 
 /// The length-delimited fields of a protobuf message, stopping at a wire type other than 0 or 2.

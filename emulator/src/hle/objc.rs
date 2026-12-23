@@ -13,12 +13,9 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::LazyLock;
 
-use super::{Ctx, Registry, Stop};
+use super::{Ctx, Registry, Stop, appkit};
 use crate::machine::{HEAP_BASE, HEAP_SIZE, Machine};
 use crate::memory::Memory;
-
-#[path = "appkit.rs"]
-mod appkit;
 
 /// An answer for a selector sent to one of the harness's own objects (Metal's, here).
 pub type SelectorAnswer = fn(&mut Ctx, u64, &str) -> Result<Option<u64>, Stop>;
@@ -344,7 +341,7 @@ fn image_format(head: &[u8]) -> String {
     SIGNATURES
         .iter()
         .find(|(magic, _)| head.starts_with(magic))
-        .map_or_else(|| head.iter().map(|b| format!("{b:02x}")).collect(), |(_, name)| name.to_string())
+        .map_or_else(|| crate::report::hex(head), |(_, name)| name.to_string())
 }
 
 pub fn register(r: &mut Registry) {
@@ -725,7 +722,7 @@ pub fn prepare(m: &Machine, app: &Path) -> Result<(), String> {
         root.join("platform")
     } else {
         let tree = crate::settings::build_dir().join("emulate/platform");
-        let status = std::process::Command::new(root.join(".venv/bin/python"))
+        let status = std::process::Command::new(crate::settings::python())
             .current_dir(&root)
             .arg("-c")
             .arg("import sys; from pathlib import Path; sys.path.insert(0, 'tools'); import prepare; prepare.prepare(Path(sys.argv[1]))")
@@ -748,8 +745,6 @@ pub fn prepare(m: &Machine, app: &Path) -> Result<(), String> {
     st.mutations = m.alloc(8);
     Ok(())
 }
-
-pub fn finish(_m: &Machine) {}
 
 pub fn problems(m: &Machine) -> Vec<String> {
     let unimplemented: Vec<String> =
@@ -924,7 +919,7 @@ mod tests {
     #[test]
     fn client_class_metadata() {
         let Ok(app) = crate::settings::client_app(None) else { return };
-        let frameworks = crate::settings::build_dir().join("ios/Payload/BrighterPocket.app/Frameworks");
+        let frameworks = crate::settings::frameworks();
         if !frameworks.join("aklibsteam_api.dylib").is_file() {
             return;
         }

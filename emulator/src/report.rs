@@ -1,7 +1,11 @@
 //! What a run saw, for the report main.rs prints: the client's console, Steam's and the
-//! network's logs, the files it opened, the imports it called (and those not answered).
+//! network's logs, the files it opened, the imports it called.
 use std::collections::HashMap;
 use std::sync::Mutex;
+
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
 
 #[derive(Default)]
 pub struct Report {
@@ -9,7 +13,6 @@ pub struct Report {
     steam: Mutex<Vec<String>>,
     network: Mutex<Vec<String>>,
     files: Mutex<Vec<String>>,
-    unanswered: Mutex<Vec<String>>,
     answered: Mutex<HashMap<String, u64>>,
     mappings: Mutex<Vec<u64>>,
     progress: std::sync::atomic::AtomicBool,
@@ -38,9 +41,6 @@ impl Report {
     }
     pub fn file_opened(&self, path: impl Into<String>) {
         self.files.lock().unwrap().push(path.into())
-    }
-    pub fn unanswered(&self, name: &str) {
-        self.unanswered.lock().unwrap().push(name.to_string())
     }
     pub fn answered(&self, name: &str) {
         *self.answered.lock().unwrap().entry(name.to_string()).or_insert(0) += 1

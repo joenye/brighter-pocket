@@ -2,8 +2,8 @@
 // client, on the host: it reads the executable as the device's launcher does, finds
 // the libraries the staged application carries, and applies every chained fixup in its
 // own memory with a slide, binding each import as the device would plan it. Nothing is
-// executed. tests/loader_check.py runs it and compares every written pointer with
-// tools/macho.py's independent reading of the same file.
+// executed. tests/loader_check.py then compares every written pointer with tools/macho.py's
+// independent reading of the same file (tests/run.sh runs both).
 //
 // usage: loader_test <executable> <steam exports file> <observed out> <slide hex>
 //   steam exports: the symbols the iOS-built libsteam_api adapter defines, one per line

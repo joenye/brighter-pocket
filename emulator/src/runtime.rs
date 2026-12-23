@@ -315,7 +315,6 @@ extern "C" fn on_svc(user: *mut c_void, immediate: u32) {
     };
     m.report.answered(&name);
     let Some(answer) = answer else {
-        m.report.unanswered(&name);
         m.stop(format!("{name} is not answered here (called from {})", m.where_(caller)));
         return;
     };
@@ -569,7 +568,7 @@ pub fn register(r: &mut Registry) {
         Ok(Some(0))
     });
     r.answer(&["__ZNSt3__111this_thread9sleep_forERKNS_6chrono8durationIxNS_5ratioILl1ELl1000000000EEEEE"], |c| {
-        sleep(c, Duration::from_nanos(c.mem().u64(c.arg(0)).max(0)))?;
+        sleep(c, Duration::from_nanos((c.mem().u64(c.arg(0)) as i64).max(0) as u64))?;
         Ok(None)
     });
 

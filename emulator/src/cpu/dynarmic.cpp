@@ -36,7 +36,6 @@ struct Callbacks final : Dynarmic::A64::UserCallbacks {
     PocketCpuHooks hooks{};
     uint8_t *base = nullptr;
     uint64_t ticks_left = 0;
-    Dynarmic::A64::Jit *jit = nullptr;
 
     template <typename T>
     T read(uint64_t address) {
@@ -117,8 +116,6 @@ PocketMonitor *pocket_monitor_new(size_t processors) {
     return reinterpret_cast<PocketMonitor *>(new Dynarmic::ExclusiveMonitor(processors));
 }
 
-void pocket_monitor_free(PocketMonitor *monitor) { delete reinterpret_cast<Dynarmic::ExclusiveMonitor *>(monitor); }
-
 PocketCpu *pocket_cpu_new(const PocketCpuHooks *hooks, uint8_t *fastmem_base, uint32_t address_bits,
                           PocketMonitor *monitor, size_t processor_id) {
     auto *cpu = new Cpu;
@@ -142,7 +139,6 @@ PocketCpu *pocket_cpu_new(const PocketCpuHooks *hooks, uint8_t *fastmem_base, ui
     config.ctr_el0 = 0x8444c004;
     config.dczid_el0 = 4;           // DC ZVA on 64-byte blocks
     cpu->jit = new Dynarmic::A64::Jit(config);
-    cpu->callbacks.jit = cpu->jit;
     return reinterpret_cast<PocketCpu *>(cpu);
 }
 
@@ -154,10 +150,10 @@ void pocket_cpu_free(PocketCpu *handle) {
 
 // Runs until halted, or until `ticks` instructions have run (the turn's share); returns the
 // halt reasons (dynarmic's HaltReason bits).
-uint32_t pocket_cpu_run(PocketCpu *handle, uint64_t ticks) {
+void pocket_cpu_run(PocketCpu *handle, uint64_t ticks) {
     auto *cpu = reinterpret_cast<Cpu *>(handle);
     cpu->callbacks.ticks_left = ticks;
-    return static_cast<uint32_t>(cpu->jit->Run());
+    cpu->jit->Run();
 }
 
 // From any thread: stop the run at the next block boundary.

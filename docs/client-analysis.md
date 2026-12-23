@@ -2,7 +2,7 @@
 
 Findings on the macOS Brighter Shores client, read from the file alone, then confirmed by running
 it emulated, in the iOS Simulator and on an iPhone. The file is only read: nothing here changes
-it. Every number is reproduced by the tool named beside it; `tests/run.sh` runs them all. Build:
+it. Every number is reproduced by the tool named beside it, most of them by `tests/run.sh`. Build:
 Steam depot 2791442 (macOS), manifest 1608971154801325014, 12 November 2026.
 
 ## Identity (`tools/analyze_client.py`)
@@ -144,8 +144,8 @@ device would answer it, Tolkara's AppKit answering exactly the selectors its ada
    rewrap's checks), pipelines, samplers, depth-stencil states; then its event loop, presenting a
    frame through `presentDrawable:afterMinimumDuration:` each turn.
 
-It starts 35 threads at once: one that works through a list of memory blocks, and a pool of 34
-that reads the asset bundles. Each runs on a host thread of its own, as on the device, and
+It starts 39 threads at once: one that works through a list of memory blocks, and a pool that
+reads the asset bundles. Each runs on a host thread of its own, as on the device, and
 Metal runs each command buffer's completion handler and each drawable's presented handler on a
 thread of its own once the buffer is committed, as the GPU does when it is done (about two a
 frame: 60,000 in a 30,000-frame run, on pooled workers). The client paces its frames by two

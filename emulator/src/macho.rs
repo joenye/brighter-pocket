@@ -91,7 +91,8 @@ fn be64(data: &[u8], at: usize) -> Result<u64, String> {
     data.get(at..at + 8).map(|b| u64::from_be_bytes(b.try_into().unwrap())).ok_or_else(|| format!("read past the end at {at:#x}"))
 }
 
-fn uleb(data: &[u8], mut at: usize) -> Result<(u64, usize), String> {
+/// The ULEB128 number at `at`, and where the next one starts.
+pub fn uleb(data: &[u8], mut at: usize) -> Result<(u64, usize), String> {
     let (mut value, mut shift) = (0u64, 0u32);
     loop {
         let byte = *data.get(at).ok_or("ULEB128 runs past its data")?;
@@ -273,20 +274,11 @@ impl Image {
         let Some((off, size)) = self.function_starts else { return Vec::new() };
         let Some(blob) = self.data.get(off as usize..(off + size) as usize) else { return Vec::new() };
         let (mut starts, mut address, mut at) = (Vec::new(), self.base(), 0);
-        while at < blob.len() {
-            let (mut delta, mut shift) = (0u64, 0);
-            while at < blob.len() {
-                let byte = blob[at];
-                at += 1;
-                delta |= ((byte & 0x7F) as u64) << shift;
-                shift += 7;
-                if byte < 0x80 {
-                    break;
-                }
-            }
+        while let Ok((delta, next)) = uleb(blob, at) {
             if delta == 0 {
                 break;
             }
+            at = next;
             address += delta;
             starts.push(address);
         }
@@ -443,7 +435,7 @@ mod tests {
     }
 
     fn adapter(name: &str) -> Option<Image> {
-        let path = settings::build_dir().join("ios/Payload/BrighterPocket.app/Frameworks").join(name);
+        let path = settings::frameworks().join(name);
         if !path.is_file() {
             eprintln!("skipped: no {}", path.display());
             return None;

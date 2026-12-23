@@ -1,7 +1,7 @@
 //! What the emulator answers for the client's and the adapters' imports.
 //!
 //! Each answered import has a slot in the HLE region: `svc #id; br x16`. A call to it traps
-//! into `dispatch` with the slot's id; the answer reads its arguments from the registers (the
+//! into `runtime::on_svc` with the slot's id; the answer reads its arguments from the registers (the
 //! Apple arm64 calling convention: integers in x0 to x7, floating point in v0 to v7, variadic
 //! arguments on the stack in 8-byte slots) and returns the value for x0, or None to leave x0
 //! alone. x16 holds the return address when the answer starts; an answer that continues in the
@@ -19,12 +19,14 @@ use crate::cpu::Cpu;
 use crate::machine::Machine;
 use crate::runtime::GuestThread;
 
+mod appkit;
 pub mod files;
 pub mod libsystem;
 pub mod memory;
 pub mod metal;
 pub mod network;
 pub mod objc;
+mod shaders;
 
 /// Before loading: what the answers read from the app and the repository once.
 pub fn prepare(m: &Machine, app: &std::path::Path) -> Result<(), String> {
@@ -36,14 +38,13 @@ pub fn prepare(m: &Machine, app: &std::path::Path) -> Result<(), String> {
 
 /// After the run: close what the answers opened (a Steam session, a network record).
 pub fn finish(m: &Machine) {
-    for finish in [libsystem::finish, files::finish, objc::finish, metal::finish, network::finish] {
-        finish(m);
-    }
+    libsystem::finish(m);
+    network::finish(m);
 }
 
 /// What the verdict (--check) counts against the run.
 pub fn problems(m: &Machine) -> Vec<String> {
-    [libsystem::problems, files::problems, objc::problems, metal::problems, network::problems].iter().flat_map(|p| p(m)).collect()
+    [libsystem::problems, objc::problems, metal::problems].iter().flat_map(|p| p(m)).collect()
 }
 
 /// The verdict's line: Steam's state and the shader libraries accepted.
@@ -53,7 +54,7 @@ pub fn summary(m: &Machine) -> String {
 
 /// The report's sections from the answers.
 pub fn sections(m: &Machine) -> Vec<(String, Vec<String>)> {
-    [libsystem::sections, files::sections, objc::sections, metal::sections, network::sections].iter().flat_map(|s| s(m)).collect()
+    [libsystem::sections, objc::sections, metal::sections, network::sections].iter().flat_map(|s| s(m)).collect()
 }
 
 /// Why a run stopped: a message for the report.

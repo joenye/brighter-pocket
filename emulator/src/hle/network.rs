@@ -87,11 +87,7 @@ pub fn finish(m: &Machine) {
     }
 }
 
-pub fn problems(_m: &Machine) -> Vec<String> {
-    Vec::new()
-}
-
-/// The bytes the game's connections carried (boot.py prints them under the network log).
+/// The bytes the game's connections carried (under the report's network log).
 pub fn sections(m: &Machine) -> Vec<(String, Vec<String>)> {
     let state = m.state::<Network>();
     let net = state.lock().unwrap();
@@ -182,7 +178,7 @@ fn record(m: &Machine, net: &mut Network, fd: i32, direction: &str, data: &[u8])
     let peer = entry.peer.clone().unwrap_or_default();
     if let Some(file) = net.record.as_mut() {
         // --record-network: every read and write, for study (it holds the ticket).
-        let hex: String = data.iter().map(|b| format!("{b:02x}")).collect();
+        let hex = crate::report::hex(data);
         writeln!(file, "{} {peer} {direction} {hex}", frame(m)).ok();
     }
 }

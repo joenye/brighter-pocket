@@ -27,7 +27,7 @@ unsafe extern "C" {
     fn pocket_monitor_new(processors: usize) -> *mut RawMonitor;
     fn pocket_cpu_new(hooks: *const Hooks, base: *mut u8, bits: u32, monitor: *mut RawMonitor, id: usize) -> *mut RawCpu;
     fn pocket_cpu_free(cpu: *mut RawCpu);
-    fn pocket_cpu_run(cpu: *mut RawCpu, ticks: u64) -> u32;
+    fn pocket_cpu_run(cpu: *mut RawCpu, ticks: u64);
     fn pocket_cpu_halt(cpu: *mut RawCpu);
     fn pocket_cpu_reg(cpu: *mut RawCpu, i: u32) -> u64;
     fn pocket_cpu_set_reg(cpu: *mut RawCpu, i: u32, v: u64);
@@ -81,8 +81,8 @@ impl Cpu {
         let raw = unsafe { pocket_cpu_new(&*hooks, base, bits, monitor.0, id) };
         Cpu { raw, _hooks: hooks }
     }
-    /// Run until halted or until `ticks` instructions have run; the halt reasons.
-    pub fn run(&mut self, ticks: u64) -> u32 {
+    /// Run until halted or until `ticks` instructions have run.
+    pub fn run(&mut self, ticks: u64) {
         unsafe { pocket_cpu_run(self.raw, ticks) }
     }
     pub fn halter(&self) -> Halter {

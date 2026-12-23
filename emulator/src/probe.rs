@@ -82,6 +82,9 @@ pub fn install(m: &Machine, client: &crate::macho::Image) -> Result<(), String> 
     if options.coverage.is_none() && options.probes.is_empty() {
         return Ok(());
     }
+    if options.coverage.is_some() && !options.probes.is_empty() {
+        return Err("--coverage and --probe patch the same instructions: one at a time".into());
+    }
     let path = options.coverage.clone().or(options.probe_log.clone()).ok_or("--probe needs --probe-log FILE")?;
     let file = File::create(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let probes = m.probes.get_or_init(Probes::default);
@@ -161,7 +164,7 @@ pub fn hit(m: &Machine, cpu: &mut Cpu, thread: u32) {
                 };
                 let length = length.min(4096);
                 if m.memory.is_mapped(start, length.max(1)) {
-                    line += &format!(" [{start:#x}:{}]", hex(&m.memory.read(start, length as usize)));
+                    line += &format!(" [{start:#x}:{}]", crate::report::hex(&m.memory.read(start, length as usize)));
                 } else {
                     line += &format!(" [{start:#x}: unmapped]");
                 }
@@ -192,10 +195,6 @@ pub fn finish(m: &Machine) {
             let _ = log.flush();
         }
     }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 #[cfg(test)]

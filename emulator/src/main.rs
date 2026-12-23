@@ -1,10 +1,11 @@
 //! pocket-emulator: run the macOS Brighter Shores client's own startup on an Apple silicon Mac,
 //! as iOS would run it with this layer, until it presents frames (docs/emulator.md).
 //!
-//! usage: emulator/target/release/pocket-emulator [--client DIR] [--frameworks DIR] [--frames N]
-//!            [--pinned-appkit] [--check] [--click X,Y[@FRAME]]... [--offline]
+//! usage: emulator/target/release/pocket-emulator [--client DIR] [--frameworks DIR] [--frames N] [--stall SECONDS]
+//!            [--pinned-appkit] [--check] [--click X,Y[@FRAME]]... [--offline] [--sign-in-at FRAME]
 //!            [--network [--steam-live] [--reach NAME:PORT]... [--record-network FILE]
 //!                       [--probe-network HOST[:PORT]]]
+//!            [--coverage FILE | --probe ADDR[:DUMP,...]... --probe-log FILE]
 //!
 //! The executable's arm64 slice is mapped at its preferred addresses and fixed up, this layer's
 //! adapters (the app's arm64 iOS builds from tools/build_ios.py) beside it, and dynarmic's JIT
@@ -116,7 +117,7 @@ fn main() {
 
 fn run(options: Options) -> Result<i32, String> {
     let app = settings::client_app(options.client.as_deref())?;
-    let frameworks = options.frameworks.clone().unwrap_or_else(|| settings::build_dir().join("ios/Payload/BrighterPocket.app/Frameworks"));
+    let frameworks = options.frameworks.clone().unwrap_or_else(settings::frameworks);
     if !frameworks.join("aklibsteam_api.dylib").is_file() {
         return Err(format!("no adapters in {}: build the app with tools/build_ios.py", frameworks.display()));
     }

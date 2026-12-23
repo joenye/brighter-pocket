@@ -4,18 +4,15 @@
 //!
 //! Objects are fake (no GPU here); buffers are real memory, since the client writes into them.
 //! Each presented drawable counts a frame, and the run stops after --frames of them: a client
-//! that presents frames has come through its whole startup. No frame pacing: clocks are the
-//! host's.
+//! that presents frames has come through its whole startup. Clocks are the host's, and a present
+//! waits for its turn at 60 frames a second, as a screen's would.
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
 use super::objc::{self, SelectorAnswer};
-use super::{Ctx, Registry, Stop};
+use super::{Ctx, Registry, Stop, shaders};
 use crate::machine::Machine;
-
-#[path = "shaders.rs"]
-pub mod shaders;
 
 #[derive(Default)]
 struct Metal {
@@ -55,8 +52,6 @@ pub fn prepare(m: &Machine, app: &std::path::Path) -> Result<(), String> {
     m.state::<Metal>().lock().unwrap().app = Some(app.to_path_buf());
     Ok(())
 }
-
-pub fn finish(_m: &Machine) {}
 
 pub fn problems(m: &Machine) -> Vec<String> {
     let (refused, keys, app) = {

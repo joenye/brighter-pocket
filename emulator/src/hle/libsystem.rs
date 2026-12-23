@@ -5,12 +5,11 @@ use std::sync::{Arc, Mutex};
 
 use super::{Ctx, Registry, Stop};
 use crate::machine::Machine;
-use crate::steam::LiveSession;
+use crate::steam::{LiveSession, TICKET_SIZE};
 
 const ENOENT: i32 = 2;
 /// Public individual account 1.
 const PLACEHOLDER_STEAM_ID: u64 = 0x0110_0001_0000_0001;
-const TICKET_SIZE: u64 = 2560;
 
 #[derive(Default)]
 struct Sys {
@@ -120,9 +119,12 @@ fn register_process(r: &mut Registry) {
     });
 }
 
-/// Python's int() of the first word, as hle.py reads it: "12abc" is no number.
+/// The number a string starts with, after spaces and a sign, as C reads it; 0 for none.
 fn atoi(text: &str) -> u64 {
-    text.split_whitespace().next().and_then(|word| word.parse::<i128>().ok()).map_or(0, |v| v as u64 & 0xFFFF_FFFF)
+    let text = text.trim_start();
+    let sign = text.starts_with(['-', '+']) as usize;
+    let digits = text[sign..].bytes().take_while(u8::is_ascii_digit).count();
+    text[..sign + digits].parse::<i128>().map_or(0, |v| v as u64 & 0xFFFF_FFFF)
 }
 
 fn from_adapter(c: &Ctx) -> bool {
@@ -190,14 +192,14 @@ fn register_steam(r: &mut Registry) {
         let made = match live {
             _ if away => None,
             Some(live) => live.web_ticket(&identity),
-            None => Some((b"BRIGHTER-POCKET-EMULATED-TICKET.".repeat(80)[..TICKET_SIZE as usize].to_vec(), 0x0E0E_0E0E)),
+            None => Some((b"BRIGHTER-POCKET-EMULATED-TICKET.".repeat(80)[..TICKET_SIZE].to_vec(), 0x0E0E_0E0E)),
         };
-        let ticket = c.alloc(TICKET_SIZE);
+        let ticket = c.alloc(TICKET_SIZE as u64);
         // done(context, result, ticket, size, crc), returning to the library's own caller.
         let values = match made {
             Some((bytes, crc)) => {
-                c.mem().write(ticket, &bytes[..bytes.len().min(TICKET_SIZE as usize)]);
-                [context, 1, ticket, TICKET_SIZE, crc as u64]
+                c.mem().write(ticket, &bytes[..bytes.len().min(TICKET_SIZE)]);
+                [context, 1, ticket, TICKET_SIZE as u64, crc as u64]
             }
             None => [context, 3, 0, 0, 0],
         };
@@ -896,7 +898,9 @@ mod tests {
         assert_eq!(next_prime(97), 97);
         assert_eq!(atoi("  42 apples"), 42);
         assert_eq!(atoi("-1"), 0xFFFF_FFFF);
-        assert_eq!(atoi("12abc"), 0);
+        assert_eq!(atoi("12abc"), 12);
+        assert_eq!(atoi("+7"), 7);
+        assert_eq!(atoi("abc"), 0);
         assert_eq!(compare(b"a", b"b"), 0xFFFF_FFFF);
         assert_eq!(hex_float(0.5), "0x1p-1");
         assert_eq!(hex_float(1.5), "0x1.8p+0");
