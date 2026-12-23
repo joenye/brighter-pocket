@@ -17,7 +17,7 @@ docs/architecture.md how the layer fits, docs/building.md how to build by hand (
   dropped). Never touch the Mac's own VPN or network settings. Never print or commit a Steam
   token or password.
 - **No tracking** (Joe, 2026-12-23): neither the app nor a companion counts or reports anything about
-  who uses it or how. Besides Steam (and Apple, for the Windows companion's sign-in) they ask GitHub
+  who uses it or how. Besides Steam (and Apple, for the Windows companion's sign-in and USB driver) they ask GitHub
   for the newest version, with nothing of the player in it.
 - **The game comes from Steam, on the device** (Joe, 2026-12-23): the app downloads it and its updates;
   no companion copies it or needs it on the computer.

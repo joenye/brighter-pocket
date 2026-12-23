@@ -1,5 +1,5 @@
-//! The iPhone or iPad, over Apple's USB driver (Apple Mobile Device Service, which the Apple
-//! Devices app and iTunes install; it listens on 127.0.0.1:27015).
+//! The iPhone or iPad, over Apple's USB driver (Apple Mobile Device Service, which driver.rs installs, as
+//! iTunes and the Apple Devices app do; it listens on 127.0.0.1:27015).
 
 use std::time::Duration;
 
@@ -56,6 +56,11 @@ pub struct Devices {
 
 fn address() -> UsbmuxdAddr {
     UsbmuxdAddr::from_env_var().unwrap_or_default()
+}
+
+/// Whether Apple's driver answers.
+pub async fn has_driver() -> bool {
+    matches!(timeout(ANSWER, UsbmuxdConnection::default()).await, Ok(Ok(_)))
 }
 
 /// Every device the driver sees. One that does not answer is left out until it does.

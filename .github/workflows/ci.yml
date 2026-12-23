@@ -56,6 +56,22 @@ jobs:
           path: build/release/
           retention-days: 7
 
+  # Apple's driver, downloaded from Apple and installed as the companion does it, on a Windows that has
+  # none and is thrown away after (windows/core/src/driver.rs). Not part of a release: Apple's server
+  # being away does not hold one up, and the companion then points to the Microsoft Store.
+  driver:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: A PC without Apple's driver gets it
+        working-directory: windows
+        env:
+          POCKET_INSTALL_DRIVER: "1"
+        run: cargo test --locked -p pocket-setup a_pc_without_the_driver_gets_it -- --ignored --nocapture
+
   # The companion for Windows, tested and built as the release does it, unsigned.
   windows:
     permissions:

@@ -21,11 +21,14 @@
     <h1>This PC</h1>
     <p>Pocket installs over a cable, using Apple's own driver.</p>
     <div class="card" data-when="driver"><span class="tick"></span><div><b>This PC can talk to iPhones and iPads</b></div></div>
-    <div class="card" data-when="no-driver"><span class="wait"></span><div>
-      <b>Install Apple Devices</b>
-      <p>It's Apple's free app from the Microsoft Store. Open it once after it installs. This page shows when it's ready.</p>
-      <button data-open="apple-devices">Get Apple Devices</button>
+    <div class="card" data-when="no-driver"><div>
+      <b>This PC needs Apple's driver</b>
+      <p>It lets Windows talk to your iPhone or iPad. It comes straight from Apple (40 MB), and Windows asks for your permission to install it.</p>
+      <div id="driver-start"><button class="primary" id="get-driver">Install Apple's Driver</button></div>
+      <div id="driver-progress" role="status" hidden><p></p>
+        <div class="row"><progress max="1"></progress><button type="button" class="stop">Cancel</button></div></div>
     </div></div>
+    <p class="small" data-when="no-driver">It's Apple's software, under <button class="link" data-open="apple-terms">Apple's terms</button>. If it won't install, <button class="link" data-open="apple-devices">Apple Devices</button> from the Microsoft Store has it too: open that once after it installs.</p>
     <div class="row"><button class="primary" data-next="driver">Continue</button></div>
   </section>
 

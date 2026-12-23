@@ -152,7 +152,6 @@ Xcode. It's new, so please
 [tell us](https://github.com/joenye/brighter-pocket/issues) if something goes wrong. You also need:
 
 - A PC with Windows 10 or 11 (64-bit).
-- [Apple Devices](https://apps.microsoft.com/detail/9NP83LWLPZ9K), free from the Microsoft Store.
 - An Apple Account. A free one should do, and you can [make one](https://account.apple.com) just for
   this.
 
@@ -162,8 +161,9 @@ Xcode. It's new, so please
    [**Brighter-Pocket-Companion-Setup.exe**](https://github.com/joenye/brighter-pocket/releases/latest/download/Brighter-Pocket-Companion-Setup.exe)
    and open it. It isn't signed with a Windows certificate, so Windows may say it "protected your
    PC": choose **More info**, then **Run anyway**.
-3. **Follow the steps in the app**: Apple's driver, your iPhone or iPad (tap **Trust**), your Apple
-   Account, then **Install Pocket**. It then says what to turn on on the phone.
+3. **Follow the steps in the app**: Apple's driver (it installs it for you; choose **Yes** when Windows
+   asks), your iPhone or iPad (tap **Trust**), your Apple Account, then **Install Pocket**. It then says
+   what to turn on on the phone.
 4. **Open Pocket and sign in to Steam.** The game downloads from Steam on the phone (about 1 GB, so
    use Wi-Fi) and starts.
 

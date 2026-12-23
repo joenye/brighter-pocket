@@ -22,6 +22,17 @@ phone.
 **New versions:** the companion says when one is out and takes you to the download. Install it over
 the old one, then choose **Renew Pocket** to update the phone. The game and your settings stay.
 
+## Apple's driver
+
+Windows needs Apple's USB driver to reach an iPhone or iPad. If the PC has none, the companion offers to
+install it: it downloads Apple's own installer from Apple (Apple Mobile Device Support, 40 MB, a part of
+iTunes), checks that it is exactly the file it knows, and runs it. Windows asks for your permission and
+names Apple as its publisher. It is Apple's software, under [Apple's terms](https://www.apple.com/legal/sla/).
+
+If it won't install, get [Apple Devices](https://apps.microsoft.com/detail/9NP83LWLPZ9K) from the
+Microsoft Store and open it once: it brings the same driver. A PC that has iTunes or Apple Devices may
+need nothing.
+
 ## Why an Apple Account
 
 iOS runs only signed code, and Pocket also has to sign a copy of the game's code on the phone,
@@ -56,12 +67,15 @@ Nothing in the companion can go round that.
 - On the phone: a copy of the signing key, which Pocket moves to its keychain the first time it
   opens. Until then it is a file in Pocket's own folder.
 
+Apple's driver is an app of its own in Windows, **Apple Mobile Device Support**.
+
 When it opens, it asks GitHub which release is the newest, and sends nothing about you with that.
 
 ## Removing it
 
 1. On the phone, tap **Sign Out of Steam** in Pocket's settings, then delete Pocket.
-2. On the PC, uninstall Brighter Pocket Companion in **Settings > Apps**.
+2. On the PC, uninstall Brighter Pocket Companion in **Settings > Apps**, and Apple Mobile Device
+   Support too if nothing else of yours uses it (iTunes does).
 3. Delete the folder `%LOCALAPPDATA%\com.brighteratlas.pocket.companion`.
 4. In **Credential Manager > Windows Credentials**, remove the entries that name Brighter Pocket
    Companion: the signing key and the device identity.
@@ -74,24 +88,28 @@ When it opens, it asks GitHub which release is the newest, and sends nothing abo
 to do on the phone and what each known failure says come from `pocket/companion/words.json`, which the Mac's
 companion reads too.
 
-1. **The app** is part of the program: `windows/app/Pocket.ipa`, made on a Mac by
+1. **Apple's driver** (`driver.rs`): one version of Apple's installer, by its address and SHA-256. The file
+   is held open from its check until Windows Installer ends, so that nothing can replace it. CI installs
+   it on a clean Windows and sees the driver answer. When Apple moves it, or for a newer version, take
+   both from [Microsoft's package list](https://github.com/microsoft/winget-pkgs/tree/master/manifests/a/Apple/AppleMobileDeviceSupport).
+2. **The app** is part of the program: `windows/app/Pocket.ipa`, made on a Mac by
    `tools/build_ios.py --companion windows`. It holds nothing of the game. It differs from the
    Mac's build in its Info.plist (`PocketCompanionComputer` names the PC in its texts) and in its bundle
    identifier, so it never replaces an app the Mac companion installed. As in the Mac's, its
    compatibility libraries are made from `pocket/profiles/brighter-shores/imports.json`, the names of the
    Apple and Steam functions the client imports: after a game update that imports others, write it again
    with `--for-client --write-plan` (`tests/run.sh` checks that it covers the client that is there).
-2. **Signing** (`install.rs`): the device and app identifier registered with the player's account,
+3. **Signing** (`install.rs`): the device and app identifier registered with the player's account,
    a certificate and profile, the app signed and copied over the cable. The companion asks Apple
    for its own certificate first and stops if Apple doesn't answer, rather than have a second one
    made. A certificate is removed only if the player picks it. Work that goes silent for minutes is
    given up (`limit.rs`), and Cancel stops it at any point.
-3. **The signing identity** (`identity.rs`): the key goes into the app's Documents as a PKCS#12
+4. **The signing identity** (`identity.rs`): the key goes into the app's Documents as a PKCS#12
    file, in the older form (3DES, SHA-1) because iOS 17 can't open the newer one; its passphrase, new each time, is in the installed app's Info.plist. Pocket moves the key
    to its keychain at its next start and deletes the file (`PocketLocalSigning.m`), as with the
    Mac's `tools/give_signing_identity.sh`. It signs with that certificate by its fingerprint: these
    are named "iPhone Developer", not "Apple Development" as Xcode's are.
-4. **The game**: with none on the device, Pocket signs in to Steam and downloads it, then signs its
+5. **The game**: with none on the device, Pocket signs in to Steam and downloads it, then signs its
    copy of the code and starts it. A download that is cut short goes on where it stopped.
 
 ## Building it

@@ -15,6 +15,13 @@ most 200 characters), for players, with no dashes, emoji or exclamation marks.
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-23
+
+No Microsoft Store app needed on Windows
+
+- On Windows, the companion now installs Apple's driver for you, straight from Apple, so you don't need the Apple Devices app.
+- Nothing changes on macOS or in Pocket on your phone, so there's no need to renew it for this.
+
 ## [1.0.0] - 2026-12-23
 
 Set up from Windows

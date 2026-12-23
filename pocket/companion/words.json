@@ -201,7 +201,7 @@
       "on": "PC",
       "says": ["Apple's driver does not answer"],
       "title": "Windows can't talk to iPhones and iPads yet",
-      "advice": "Install the Apple Devices app (the This PC step shows how), then try again.",
+      "advice": "Install Apple's driver on the This PC step, then try again. If it's installed already, restart this PC.",
       "step": "computer"
     },
     {
@@ -275,6 +275,22 @@
       "title": "The sign-in helper server isn't answering",
       "advice": "It supplies the device details Apple asks for, and isn't run by Apple or Brighter Pocket. Your account is fine. Try again later, or type another server's address under Advanced.",
       "step": "account"
+    },
+    {
+      "id": "driver-not-running",
+      "on": "PC",
+      "says": ["Apple's driver is installed but not running"],
+      "title": "Restart this PC",
+      "advice": "Apple's driver is installed and starts with Windows. Restart this PC, then open the companion again.",
+      "step": "computer"
+    },
+    {
+      "id": "driver-not-installed",
+      "on": "PC",
+      "says": ["Apple's driver was not installed"],
+      "title": "Apple's driver didn't install",
+      "advice": "Try again. If it still won't, get Apple's free Apple Devices app from the Microsoft Store and open it once.",
+      "step": "computer"
     }
   ]
 }

@@ -40,7 +40,7 @@ pub async fn install(
 }
 
 /// The working files, removed when the work ends in any way.
-struct Work<'a>(&'a Path);
+pub(crate) struct Work<'a>(pub &'a Path);
 impl Drop for Work<'_> {
     fn drop(&mut self) {
         clear(self.0);

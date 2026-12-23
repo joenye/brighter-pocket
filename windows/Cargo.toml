@@ -6,7 +6,7 @@ members = ["core", "app"]
 
 [workspace.package]
 # The release's, VERSION (core/src/lib.rs tests that they agree).
-version = "1.0.0"
+version = "1.0.1"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/joenye/brighter-pocket"

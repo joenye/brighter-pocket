@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use pocket_setup::account::{self, Answer, Ask, CANCELLED, Question, Session};
 use pocket_setup::bundle::{self, AppInfo};
 use pocket_setup::device::{self, Devices};
+use pocket_setup::driver;
 use pocket_setup::install::{self, Stage};
 use pocket_setup::limit::{self, Pulse, STALLED};
 use pocket_setup::record::{Installed, Record, RecordFile, now};
@@ -26,11 +27,12 @@ static POCKET: &[u8] = include_bytes!("../Pocket.ipa");
 struct Companion {
     record: RecordFile,
     work: PathBuf,
+    driver_work: PathBuf,
     app: AppInfo,
-    /// Held for as long as a sign-in or an install runs: one at a time.
+    /// Held for as long as a sign-in or an install runs, the driver's too: one at a time.
     session: tokio::sync::Mutex<Option<Session>>,
     waiting: Arc<Mutex<Option<oneshot::Sender<Answer>>>>,
-    /// The player's Cancel, for the sign-in or install that runs.
+    /// The player's Cancel, for whichever of them runs.
     stop: Notify,
     pulse: Pulse,
 }
@@ -171,6 +173,22 @@ async fn devices() -> Devices {
     device::list().await
 }
 
+#[derive(Clone, Serialize)]
+struct DriverProgress {
+    stage: driver::Stage,
+    fraction: Option<f32>,
+}
+
+#[tauri::command]
+async fn install_driver(app: AppHandle, companion: State<'_, Companion>) -> Outcome<()> {
+    let _one = companion.session.lock().await;
+    let progress = |stage, fraction| {
+        companion.pulse.beat();
+        let _ = app.emit("driver", DriverProgress { stage, fraction });
+    };
+    companion.unless_stopped(limit::INSTALL, driver::install(&companion.driver_work, &progress)).await
+}
+
 #[tauri::command]
 async fn pair(udid: String) -> Outcome<bool> {
     device::pair(&udid).await.map_err(|e| Problem::of(&e))
@@ -294,6 +312,7 @@ async fn install(app: AppHandle, companion: State<'_, Companion>, udid: String) 
 fn open(app: AppHandle, page: &str) {
     let url = match page {
         "apple-devices" => "https://apps.microsoft.com/detail/9NP83LWLPZ9K",
+        "apple-terms" => "https://www.apple.com/legal/sla/",
         "apple-account" => "https://account.apple.com",
         "guide" => "https://github.com/joenye/brighter-pocket/blob/main/docs/windows.md",
         "discord" => "https://discord.gg/XQeGGaBexH",
@@ -316,11 +335,13 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .setup(move |handle| {
             let paths = handle.path();
-            let work = paths.app_cache_dir()?.join("install");
+            let (work, driver_work) = (paths.app_cache_dir()?.join("install"), paths.app_cache_dir()?.join("driver"));
             install::clear(&work);
+            install::clear(&driver_work);
             handle.manage(Companion {
                 record: RecordFile::new(&paths.app_local_data_dir()?),
                 work,
+                driver_work,
                 app,
                 session: tokio::sync::Mutex::new(None),
                 waiting: Arc::default(),
@@ -335,6 +356,7 @@ fn main() {
             newer,
             look,
             devices,
+            install_driver,
             pair,
             show_developer_mode,
             answer,

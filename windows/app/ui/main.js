@@ -101,7 +101,7 @@ function drawDevices() {
   });
   if (!cards.length) cards.push(element("div", { className: "card" }, element("span", { className: "wait" }),
     element("div", {}, element("b", { textContent: "Looking for your iPhone or iPad" }),
-      element("p", { textContent: "Not showing up? Use a cable that carries data, plug it straight into the PC, and unlock it." }))));
+      element("p", { textContent: "Not showing up? Unlock it, then unplug it and plug it back in, straight into the PC. Some cables only charge: try another." }))));
   // Only when it changed: a redraw would take the focus from under the keyboard.
   const list = $("#device-list"), next = element("div", {}, ...cards);
   if (list.innerHTML !== next.innerHTML) list.replaceChildren(...next.childNodes);
@@ -223,10 +223,17 @@ listen("question", ({ payload: q }) => {
   form.querySelector("input")?.focus();
 });
 
-listen("progress", ({ payload: { stage, fraction } }) => {
-  $("#progress-text").textContent = { signing: "Signing Pocket with your Apple Account\u2026", copying: "Copying Pocket\u2026", finishing: "Finishing\u2026" }[stage];
-  const bar = $("#progress progress");
+function progress(box, text, fraction) {
+  box.querySelector("p").textContent = text;
+  const bar = box.querySelector("progress");
   if (fraction === null) bar.removeAttribute("value"); else bar.value = fraction;
+}
+listen("progress", ({ payload: { stage, fraction } }) => progress($("#progress"),
+  { signing: "Signing Pocket with your Apple Account\u2026", copying: "Copying Pocket\u2026", finishing: "Finishing\u2026" }[stage], fraction));
+listen("driver", ({ payload: { stage, fraction } }) => {
+  progress($("#driver-progress"), { downloading: "Downloading from Apple\u2026", installing: "Installing. Choose Yes when Windows asks\u2026", starting: "Starting Apple's driver\u2026" }[stage], fraction);
+  // Once Apple's installer runs, its own window is where to stop it.
+  $("#driver-progress .stop").hidden = stage !== "downloading";
 });
 
 async function busy(work) {
@@ -237,6 +244,18 @@ async function busy(work) {
   try { return await work(); } catch (problem) { over(); show(problem); } finally { over(); draw(); }
 }
 
+$("#get-driver").onclick = async () => {
+  $("#driver-start").hidden = true;
+  $("#driver-progress").hidden = false;
+  progress($("#driver-progress"), "Downloading from Apple\u2026", 0);
+  await busy(async () => {
+    await invoke("install_driver");
+    Object.assign(state, { driver: true, away: 0 });
+    go("device");
+  });
+  $("#driver-progress").hidden = true;
+  $("#driver-start").hidden = false;
+};
 $("#sign-in").onsubmit = async (event) => {
   event.preventDefault();
   const button = $("#sign-in-button"), password = $("#password").value;

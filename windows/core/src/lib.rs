@@ -1,11 +1,12 @@
 //! What Brighter Pocket Companion for Windows does (docs/windows.md), without its window: finds
-//! the iPhone or iPad over Apple's USB driver, signs in to the player's Apple Account, signs the
+//! the iPhone or iPad over Apple's USB driver (and installs that where there is none), signs in to the player's Apple Account, signs the
 //! Pocket app this companion carries with it, installs it, and gives it the signing identity it
 //! needs to sign the game itself. The game is never here: Pocket downloads it from Steam.
 
 pub mod account;
 pub mod bundle;
 pub mod device;
+pub mod driver;
 pub mod identity;
 pub mod install;
 pub mod limit;

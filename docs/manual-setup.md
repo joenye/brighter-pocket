@@ -64,12 +64,12 @@ You also need a Mac with Apple silicon on macOS 26.6 or later, [Homebrew](https:
 You also need a PC with 64-bit Windows 10 or 11. On a PC, only Brighter Pocket Companion can sign and
 install Pocket, so these steps use it too.
 
-1. **Install [Apple Devices](https://apps.microsoft.com/detail/9NP83LWLPZ9K)** from the Microsoft
-   Store. It lets your PC reach your phone.
-2. **Download
+1. **Download
    [Brighter-Pocket-Companion-Setup.exe](https://github.com/joenye/brighter-pocket/releases/latest/download/Brighter-Pocket-Companion-Setup.exe)**
    and open it. It isn't signed with a Windows certificate, so if Windows warns you, choose
    **More info**, then **Run anyway**.
+2. **Choose Install Apple's Driver**, then **Yes** when Windows asks. It lets your PC reach your phone.
+   If the PC has iTunes or Apple Devices, it may be there already.
 3. **Connect your phone**, unlock it and tap **Trust**.
 4. **Sign in to Apple** with your Apple Account and the code Apple sends you.
    [What to know first](windows.md#what-to-know-before-signing-in).
