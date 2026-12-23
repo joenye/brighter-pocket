@@ -5,8 +5,9 @@
 // a newer one is fetched with its progress on the loading screen and put in place before the
 // game starts; Steam slow to answer, the game starts as it is and the check goes on behind it.
 // While the game runs, Steam is asked again every few minutes, and at once after a sign-in; a
-// newer build then downloads in the background and goes in place the next time the app opens.
-// The in-game notice says which: up to date, downloading, or ready. Builds (the settings' sub-
+// newer build then downloads in the background and goes in place the next time the app opens: the
+// player is asked to restart (the game's servers turn an older build away). The in-game notice
+// says up to date, or downloading. Builds (the settings' sub-
 // menu, PocketBuildsViewController) shows the build on the device and Steam's, the branch, and
 // checks or downloads on request.
 #import <UIKit/UIKit.h>
@@ -39,8 +40,10 @@ FOUNDATION_EXPORT void PocketGameUpdateBeforeLaunch(PocketSteamClient *_Nullable
 // The game is on this device. Without it (PocketCompanion.h, PocketGetsGameFromSteam) the update before the
 // launch is its first download, which the launch waits for however long Steam takes.
 FOUNDATION_EXPORT BOOL PocketGameOnDevice(void);
+// Its build, read now from its files (PocketBuildsVersion gives what is known already). Not on the main thread.
+FOUNDATION_EXPORT NSString *PocketGameBuildOnDevice(void);
 
-// The game's session is signed in (late, or again): check now, and every few minutes from here.
+// The game's session is signed in (late, or again): check now unless that was just done, and every few minutes from here.
 FOUNDATION_EXPORT void PocketBuildsSessionReady(void);
 
 // The Builds screen, for a navigation controller (the in-game settings push it); found by
@@ -55,5 +58,9 @@ FOUNDATION_EXPORT NSString *_Nullable PocketBuildsStatus(void);
 FOUNDATION_EXPORT NSDate *_Nullable PocketBuildsLastChecked(void);
 FOUNDATION_EXPORT BOOL PocketBuildsChecking(void);
 FOUNDATION_EXPORT void PocketBuildsCheckNow(void);
+// An update is downloaded and waits for the app to restart; and the question that restarts it, over what is on
+// screen (main thread; both found by name).
+FOUNDATION_EXPORT BOOL PocketBuildsNeedsRestart(void);
+FOUNDATION_EXPORT void PocketBuildsRestart(void);
 
 NS_ASSUME_NONNULL_END

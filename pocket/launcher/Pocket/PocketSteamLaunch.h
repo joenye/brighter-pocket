@@ -48,4 +48,11 @@ FOUNDATION_EXPORT PocketSteamClient *_Nullable PocketSteamOnlineSession(void);
 // its window comes up). Not signed in and not asked yet this run: the sign-in is offered now.
 FOUNDATION_EXPORT void PocketSteamGameReady(UIViewController *presenter);
 
+// The view controller on top of the key window, to present over (the game's, or the launcher's). Main thread.
+FOUNDATION_EXPORT UIViewController *_Nullable PocketTopController(void);
+// The names a report leaves out (PocketReports.h): the Steam account's and the player's. Not on the main thread.
+FOUNDATION_EXPORT NSArray<NSString *> *PocketSteamPrivateNames(void);
+// The app is about to close: the session ends with Steam now, not when Steam finds it gone.
+FOUNDATION_EXPORT void PocketSteamCloseSession(void);
+
 NS_ASSUME_NONNULL_END

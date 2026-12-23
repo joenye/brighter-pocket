@@ -17,6 +17,7 @@ struct Sys {
     atexit: Vec<(u64, u64)>,
     bridge_table: u64,
     tickets: Vec<String>,
+    asked: Vec<(String, u64, u64, u64)>, // what the game asked of the session's account: first frame, last, times
     audio: Vec<String>,
     live: Option<Arc<LiveSession>>,
 }
@@ -150,7 +151,18 @@ fn register_steam(r: &mut Registry) {
         Ok(Some(sys.bridge_table))
     });
     r.answer(&["bridge.account"], |c| {
-        if c.m.options.offline {
+        let frames = c.m.frames.load(std::sync::atomic::Ordering::Relaxed);
+        let what = if c.arg(0) != 0 { "the Steam ID" } else if c.arg(1) != 0 { "the persona name" } else { "whether signed in" };
+        let away = c.m.options.offline || frames < c.m.options.sign_in_at;
+        let asked = format!("{what}: {}", if away { "none" } else { "the account" });
+        let sys = state(c.m);
+        let mut sys = sys.lock().unwrap();
+        match sys.asked.last_mut() {
+            Some((last, _, end, count)) if *last == asked => (*end, *count) = (frames, *count + 1),
+            _ => sys.asked.push((asked, frames, frames, 1)),
+        }
+        drop(sys);
+        if away {
             return Ok(Some(0));
         }
         let live = state(c.m).lock().unwrap().live.clone();
@@ -174,7 +186,9 @@ fn register_steam(r: &mut Registry) {
             sys.tickets.push(format!("{identity} (frame {frames})"));
             sys.live.clone()
         };
+        let away = c.m.options.offline || frames < c.m.options.sign_in_at;
         let made = match live {
+            _ if away => None,
             Some(live) => live.web_ticket(&identity),
             None => Some((b"BRIGHTER-POCKET-EMULATED-TICKET.".repeat(80)[..TICKET_SIZE as usize].to_vec(), 0x0E0E_0E0E)),
         };
@@ -795,7 +809,7 @@ pub fn finish(m: &Machine) {
 }
 
 fn steam_started(m: &Machine) -> bool {
-    let expected = if m.options.offline { "[steam] initialised offline" } else { "[steam] initialised: signed in to Steam" };
+    let expected = if m.options.offline || m.options.sign_in_at > 0 { "[steam] initialised offline" } else { "[steam] initialised: signed in to Steam" };
     m.report.steam_lines().iter().any(|line| line.contains(expected))
 }
 
@@ -808,6 +822,8 @@ pub fn sections(m: &Machine) -> Vec<(String, Vec<String>)> {
     let sys = sys.lock().unwrap();
     vec![
         ("web API tickets asked of the app's session (identities)".into(), sys.tickets.clone()),
+        ("the account, as asked of the app's session".into(),
+         sys.asked.iter().map(|(what, first, last, count)| format!("frames {first} to {last}, {count} times: {what}")).collect()),
         ("audio".into(), sys.audio.clone()),
     ]
 }

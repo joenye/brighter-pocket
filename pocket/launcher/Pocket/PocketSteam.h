@@ -45,7 +45,19 @@ void pocket_steam_hello(PocketSteamSession *session);
 // Log on with an account name and a refresh token from the authentication service.
 void pocket_steam_logon(PocketSteamSession *session, const char *account, const char *refresh_token,
                         const char *machine_name);
+// The logon's login ID (0, the default: a random one). Steam ends an account's older session from the same
+// address with the same ID, so an app that keeps one never finds its own last session "on another device".
+void pocket_steam_set_login_id(PocketSteamSession *session, uint32_t login_id);
 void pocket_steam_logoff(PocketSteamSession *session);
+
+// What Steam's answer to a logon (an EResult) means for a login kept from before.
+typedef enum {
+    POCKET_STEAM_LOGON_OK,
+    POCKET_STEAM_LOGON_AGAIN,     // Steam's own trouble (this server busy, going down, no answer): try again, on another server
+    POCKET_STEAM_LOGON_REFUSED,   // the login itself is no longer good: the player signs in again
+    POCKET_STEAM_LOGON_WAIT,      // too many tries: more now would only make it longer
+} PocketSteamLogonAnswer;
+PocketSteamLogonAnswer pocket_steam_logon_answer(int result);
 // Every heartbeat interval while online.
 void pocket_steam_heartbeat(PocketSteamSession *session);
 // One frame from the connection: 0, or -1 if it cannot be read (the connection is then unusable).

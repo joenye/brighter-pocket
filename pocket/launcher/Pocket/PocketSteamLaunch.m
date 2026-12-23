@@ -13,6 +13,7 @@
 #import "PocketCompanion.h"
 #import "PocketGameUpdates.h"
 #import "PocketSignInViewController.h"
+#import "PocketTheme.h"
 #import <Security/Security.h>
 #include "../../translation/libsteam_api/PocketSteamBridge.h"
 #include <os/lock.h>
@@ -57,11 +58,36 @@ static PocketSteamClient *gameSession;
 static uint64_t lentSteamID;
 static NSString *lentPersona;
 static NSDictionary *lentLogin;   // the login the lent session signed in with: its reconnects use it
+static const NSTimeInterval OwnSessionEnds = 75;   // Steam ends a session whose connection died after 60 s
+static _Atomic double ownSessionUntil;   // until then, a game "on another device" is taken for this one's own last session
+static _Atomic bool signingInOver;   // a sign-in again is under way over the game: the lent session is left alone meanwhile
 static BOOL launchSettled;   // main thread: signed in, or chose to play offline, this run
 static NSString *menuProblem;   // main thread: why the sign-in offered at the main menu asks (an expired login)
 static NSDictionary *LoadLogin(void);
 static NSDictionary *SimulatorLogin(void);
 static void TakenOver(PocketSteamClient *client);
+
+// This device's login ID: the same for each of its sessions, so that Steam ends the one before as a new one
+// signs in. With a random one Steam kept a session whose connection had died "playing" for a minute (measured
+// 2026-12-23), and told the next one that another device played. From the vendor identifier, so that a backup
+// put on another device does not give both the same one.
+static uint32_t DeviceLoginID(void) {
+    static uint32_t identifier;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        uuid_t bytes = {0};
+        [UIDevice.currentDevice.identifierForVendor getUUIDBytes:bytes];
+        uint32_t hash = 2166136261u;   // FNV-1a
+        for (size_t i = 0; i < sizeof bytes; i++) hash = (hash ^ bytes[i]) * 16777619u;
+        identifier = UIDevice.currentDevice.identifierForVendor && hash ? hash : arc4random() | 1;
+    });
+    return identifier;
+}
+static PocketSteamClient *NewClient(void) {
+    PocketSteamClient *client = [PocketSteamClient new];
+    client.loginID = DeviceLoginID();
+    return client;
+}
 
 static PocketSteamClient *CurrentSession(void) {
     os_unfair_lock_lock(&sessionLock);
@@ -101,7 +127,7 @@ static void SetState(PocketSteamState state, NSString *text) {
 static void SetSignedIn(PocketSteamClient *client) {
     NSString *persona = client.personaName.length ? client.personaName : @"your account";
     uint32_t app = 0;
-    if ([client playingElsewhere:&app])
+    if ([client playingElsewhere:&app] && CFAbsoluteTimeGetCurrent() >= ownSessionUntil)
         SetState(PocketSteamStateWarning, [NSString stringWithFormat:@"Signed in to Steam as %@. %@ is running on another device.",
                                            persona, app && app != BrighterShoresAppID ? @"A game" : @"Brighter Shores"]);
     else
@@ -116,33 +142,86 @@ __attribute__((visibility("default"), used)) PocketSteamState PocketSteamCurrent
     return state;
 }
 
-// Steam said no to the kept login itself (not to the connection): signing in again is the way on.
+// What Steam answered to a sign-in (an EResult; not a connection that failed), and whether it said no to the
+// kept login itself: signing in again is then the way on.
+static NSString *const ExpiredText = @"Your Steam sign-in has expired. Sign in again to keep playing online.";
+static NSString *const SignInAgainText = @"Steam needs you to sign in again. Open Settings and choose Sign In to Steam.";
+static NSString *const UnreachableText = @"Can't reach Steam right now. Brighter Pocket keeps trying; check the connection.";
+static BOOL SteamAnswered(NSError *error) {
+    return [error.domain isEqualToString:PocketSteamErrorDomain] && error.code < PocketSteamErrorNoServer;
+}
+// ...or trouble of its own, whatever was asked: NoConnection, Busy, Timeout, ServiceUnavailable, TryAnotherCM, RateLimitExceeded.
+static BOOL SteamTrouble(NSError *error) {
+    return SteamAnswered(error) && [@[@3, @10, @16, @20, @48, @84] containsObject:@(error.code)];
+}
 static BOOL LoginRefused(NSError *error) {
-    NSSet *rejected = [NSSet setWithArray:@[@(ResultInvalidPassword), @(ResultAccessDenied), @(ResultRevoked), @(ResultExpired)]];
-    return [error.domain isEqualToString:PocketSteamErrorDomain] && [rejected containsObject:@(error.code)];
+    return SteamAnswered(error) && pocket_steam_logon_answer((int)error.code) == POCKET_STEAM_LOGON_REFUSED;
 }
 
-// The lent session, signed in again first if its connection dropped; nil if it cannot be. A
-// kept login Steam refuses is not tried again: the player signs in again (the settings offer it).
+// Signs in with a kept login, each try on a new connection; nil with the last error if none came through.
+// Trouble of Steam's own (a server busy or going down, no answer) is tried again, on another server. A refusal
+// counts only once Steam repeats it, to the newest login kept (it may have been renewed since): one alone used to
+// say the player was signed out, when opening the app again signed in. login: the one to use, then the one that
+// worked. waiting runs before each further try. Off the main thread.
+static const NSTimeInterval KeptLoginPatience = 20;
+static const int KeptLoginTries = 4;
+static PocketSteamClient *SignInKept(NSDictionary *_Nonnull __strong *_Nonnull login, void (^waiting)(void), NSError **error) {
+    NSDate *started = [NSDate date];
+    NSError *failure = nil;
+    BOOL refused = NO;
+    for (int attempt = 1;; attempt++) {
+        PocketSteamClient *client = NewClient();
+        failure = nil;
+        if ([client connect:&failure] && [client logOnAccount:(*login)[@"account"] refreshToken:(*login)[@"refreshToken"] error:&failure])
+            return client;
+        [client disconnect];
+        BOOL refusedNow = LoginRefused(failure);
+        NSLog(@"[steam] sign-in with the kept login, try %d: %@ %ld", attempt, failure.domain, (long)failure.code);
+        BOOL offline = [failure.domain isEqualToString:PocketSteamErrorDomain] && failure.code == PocketSteamErrorNoServer;
+        BOOL wait = SteamAnswered(failure) && pocket_steam_logon_answer((int)failure.code) == POCKET_STEAM_LOGON_WAIT;
+        if ((refusedNow && refused) || offline || wait || attempt == KeptLoginTries ||
+            [NSDate.date timeIntervalSinceDate:started] > KeptLoginPatience) break;
+        if (refusedNow) {
+            refused = YES;
+            NSDictionary *newest = LoadLogin();
+            if ([newest[@"account"] isEqual:(*login)[@"account"]]) *login = newest;
+        }
+        if (waiting) waiting();
+        [NSThread sleepForTimeInterval:attempt];
+    }
+    if (error) *error = failure;
+    return nil;
+}
+
+// The lent session, signed in again first if its connection dropped; nil if it cannot be. It is tried again soon
+// after, and only the second failure in a row says Steam is out of reach (the network often takes a moment as
+// the app comes back). A kept login Steam refuses asks the player to sign in again (the settings, and the game's
+// next login, offer it); it is still tried now and then, as opening the app again would.
+static const NSTimeInterval RefusedLoginAgain = 5 * 60;
+static void CheckSession(void);
 static PocketSteamClient *OnlineSession(void) {
     static NSLock *reconnecting;
+    static int failures;              // in a row; under the lock, as is
+    static CFAbsoluteTime refusedAt;
     static dispatch_once_t once;
     dispatch_once(&once, ^{ reconnecting = [NSLock new]; });
     [reconnecting lock];
     PocketSteamClient *client = CurrentSession();
-    if (client && !client.online && PocketSteamCurrentState(NULL) != PocketSteamStateSignInNeeded) {
+    BOOL wasRefused = PocketSteamCurrentState(NULL) == PocketSteamStateSignInNeeded;
+    if (client && !client.online && !signingInOver && (!wasRefused || CFAbsoluteTimeGetCurrent() - refusedAt > RefusedLoginAgain)) {
         int ended = client.loggedOffResult;
-        SetState(PocketSteamStateConnecting, ended ? [NSString stringWithFormat:@"Signing in to Steam again: %@.", ResultReason(ended)]
-                                                   : @"Reconnecting to Steam…");
+        BOOL played = client.startedGame;
+        if (!wasRefused && failures < 2)
+            SetState(PocketSteamStateConnecting, ended ? [NSString stringWithFormat:@"Signing in to Steam again: %@.", ResultReason(ended)]
+                                                       : @"Reconnecting to Steam…");
         os_unfair_lock_lock(&sessionLock);
         NSDictionary *login = lentLogin;
         os_unfair_lock_unlock(&sessionLock);
-        PocketSteamClient *fresh = login ? [PocketSteamClient new] : nil;
+        [client disconnect];   // the old connection first
         NSError *error = nil;
-        BOOL online = fresh && [fresh connect:&error] &&
-                      [fresh logOnAccount:login[@"account"] refreshToken:login[@"refreshToken"] error:&error];
-        BOOL playing = NO;
-        if (online) {
+        PocketSteamClient *fresh = login ? SignInKept(&login, nil, &error) : nil;
+        BOOL online = NO, playing = NO;
+        if (fresh) {
             [fresh awaitPlayingState:PlayingStateWait];
             // Another device plays: this session waits signed in, not playing (telling Steam it plays would
             // have Steam end it again), until the game here next logs in and the player chooses Play Here.
@@ -150,27 +229,36 @@ static PocketSteamClient *OnlineSession(void) {
             online = playing || ([error.domain isEqualToString:PocketSteamErrorDomain] && error.code == PocketSteamErrorPlayingElsewhere);
         }
         if (online) {
+            failures = 0;
+            // The game played here when the connection died, and Steam did not say that another device took over:
+            // from another network, what still plays is this device's own last session, for a minute.
+            if (played && !playing && !ended) ownSessionUntil = CFAbsoluteTimeGetCurrent() + OwnSessionEnds;
             // Only if nothing replaced the session meanwhile (a sign-in again from the settings).
             os_unfair_lock_lock(&sessionLock);
-            BOOL current = gameSession == client, first = !lentSteamID;
-            if (current) { gameSession = fresh; lentSteamID = fresh.accountID; lentPersona = fresh.personaName; }
+            BOOL current = gameSession == client;
+            if (current) { gameSession = fresh; lentSteamID = fresh.accountID; lentPersona = fresh.personaName; lentLogin = login; }
             PocketSteamClient *lent = gameSession;
             os_unfair_lock_unlock(&sessionLock);
-            [client disconnect];
             if (!current) [fresh disconnect];
             client = lent;
-            NSLog(@"[steam] %@%@", first ? @"signed in with the kept login, Steam reachable again" : @"the session's connection dropped; signed in again",
+            NSLog(@"[steam] signed in again with the kept login%@",
                   playing ? @"" : @" (Brighter Shores runs on another device: not playing here)");
             SetSignedIn(client);
-            if (first && current) dispatch_async(dispatch_get_main_queue(), ^{ PocketBuildsSessionReady(); });
+            if (current) dispatch_async(dispatch_get_main_queue(), ^{ PocketBuildsSessionReady(); });
             if (current && !playing && ended == 6) TakenOver(client);   // LoggedInElsewhere: another device took over
         } else {
-            NSLog(@"[steam] the session's connection dropped and could not be made again (%@ %ld)",
-                  error.domain ?: @"no kept login", (long)error.code);
+            failures++;
+            NSLog(@"[steam] the session could not be made again, %d in a row (%@ %ld)", failures, error.domain ?: @"no kept login", (long)error.code);
             [fresh disconnect];
-            BOOL refused = !login || LoginRefused(error);
-            if (refused) SetState(PocketSteamStateSignInNeeded, @"Steam needs you to sign in again. Open Settings and choose Sign In to Steam.");
-            else SetState(PocketSteamStateUnreachable, @"Can't reach Steam right now. Brighter Pocket keeps trying; check the connection.");
+            if (!login || LoginRefused(error)) {
+                refusedAt = CFAbsoluteTimeGetCurrent();
+                SetState(PocketSteamStateSignInNeeded, SignInAgainText);
+            } else {
+                if (failures > 1) SetState(PocketSteamStateUnreachable, UnreachableText);
+                // (then every KeepaliveInterval)
+                if (failures < 5) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5 * failures * NSEC_PER_SEC)),
+                                                 dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ CheckSession(); });
+            }
         }
     }
     [reconnecting unlock];
@@ -185,7 +273,7 @@ static void CheckSession(void) {
     static _Atomic bool checking;
     if (atomic_exchange(&checking, true)) return;
     PocketSteamClient *client = CurrentSession();
-    if (client) {
+    if (client && !signingInOver) {
         if ([client checkAlive:KeepaliveWait]) SetSignedIn(client);
         else OnlineSession();
     }
@@ -205,7 +293,11 @@ static void KeepSessionAlive(void) {
         [NSNotificationCenter.defaultCenter addObserverForName:PocketSteamPlayingStateNotification object:nil queue:nil
                                                     usingBlock:^(NSNotification *note) {
             PocketSteamClient *client = note.object;
-            if (client == CurrentSession() && client.online) SetSignedIn(client);
+            if (client != CurrentSession() || !client.online) return;
+            SetSignedIn(client);
+            // This device's own last session has ended: this one plays now.
+            if (!client.playing && ![client playingElsewhere:NULL] && CFAbsoluteTimeGetCurrent() < ownSessionUntil)
+                dispatch_async(queue, ^{ if ([client startGame:BrighterShoresAppID error:NULL]) SetSignedIn(client); });
         }];
         [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:nil
                                                     usingBlock:^(__unused NSNotification *note) { dispatch_async(queue, ^{ CheckSession(); }); }];
@@ -239,7 +331,7 @@ static NSString *SimulatorElsewhereAnswer(void) {
 }
 static const NSTimeInterval SimulatorAnswerDelay = 4;
 // The view controller on top of the key window, to present over (the game's, or the launcher's).
-static UIViewController *TopController(void) {
+UIViewController *PocketTopController(void) {
     UIWindow *key = nil;
     for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
         if (![scene isKindOfClass:UIWindowScene.class]) continue;
@@ -256,7 +348,7 @@ static NSInteger Ask(NSString *title, NSString *message, NSArray<NSString *> *ac
     dispatch_semaphore_t answered = dispatch_semaphore_create(0);
     __block NSInteger answer = -1;
     dispatch_async(dispatch_get_main_queue(), ^{
-        UIViewController *top = TopController();
+        UIViewController *top = PocketTopController();
         if (!top) { dispatch_semaphore_signal(answered); return; }
         UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message
                                                                 preferredStyle:UIAlertControllerStyleAlert];
@@ -270,6 +362,7 @@ static NSInteger Ask(NSString *title, NSString *message, NSArray<NSString *> *ac
             [alert addAction:button];
             if (index == actions.count - 1) alert.preferredAction = button;
         }];
+        PocketStyleAlert(alert);
         [top presentViewController:alert animated:YES completion:nil];
         NSString *simulated = actions.count > 1 ? SimulatorElsewhereAnswer() : nil;
         if (simulated) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(SimulatorAnswerDelay * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
@@ -310,18 +403,31 @@ static BOOL TakeOver(PocketSteamClient *client) {
                                [client startGame:BrighterShoresAppID error:&error]));
     NSLog(@"[steam] play here: %@", started ? @"playing here" : @"could not");
     if (client) SetSignedIn(client);
-    if (!started) Ask(PlayingElsewhereError(error) ? @"Still Playing Elsewhere" : @"Can’t Reach Steam",
+    if (!started) Ask(PlayingElsewhereError(error) ? @"Still Playing Elsewhere" : @"Can't Reach Steam",
                       PlayingElsewhereError(error) ? StillElsewhereMessage : @"Brighter Pocket couldn't reach Steam. Check that this device is online, then try again.",
                       @[@"OK"]);
     return started;
 }
 // The session plays here: it already does, the other device has stopped meanwhile, or the player chose Play
-// Here and Steam ended the game there. NO if the player chose Not Now, or it could not be done. On ElsewhereQueue.
-static BOOL PlayHere(PocketSteamClient *client) {
-    if (client.playing) return YES;
+// Here and Steam ended the game there. Declined: the player chose Not Now, or has been told why not. Failed: Steam
+// did not answer, which another try may mend. On ElsewhereQueue.
+typedef NS_ENUM(NSInteger, PlayHereAnswer) { PlayHereYes, PlayHereDeclined, PlayHereFailed };
+static PlayHereAnswer PlayHere(PocketSteamClient *client) {
+    if (client.playing) return PlayHereYes;
     NSError *error = nil;
-    if ([client startGame:BrighterShoresAppID error:&error]) { SetSignedIn(client); return YES; }
-    if (!PlayingElsewhereError(error)) return NO;
+    if ([client startGame:BrighterShoresAppID error:&error]) { SetSignedIn(client); return PlayHereYes; }
+    if (!PlayingElsewhereError(error)) return PlayHereFailed;
+    // Perhaps this device's own last session, which Steam ends within a minute: no question about another device then.
+    if (CFAbsoluteTimeGetCurrent() < ownSessionUntil) {
+        NSLog(@"[steam] Steam still has this device's last session: waiting for it to end");
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [NSNotificationCenter.defaultCenter postNotificationName:PocketNoticeNotification object:nil
+                userInfo:@{@"text": @"Steam is closing your last session. This can take up to a minute."}];
+        });
+        while (CFAbsoluteTimeGetCurrent() < ownSessionUntil && client.online && [client playingElsewhere:NULL]) [NSThread sleepForTimeInterval:0.5];
+        if (client.playing || [client startGame:BrighterShoresAppID error:&error]) { SetSignedIn(client); return PlayHereYes; }
+        if (!PlayingElsewhereError(error)) return PlayHereFailed;
+    }
     uint32_t app = 0;
     [client playingElsewhere:&app];
     NSLog(@"[steam] the game logs in while another device plays: asking to play here");
@@ -329,9 +435,9 @@ static BOOL PlayHere(PocketSteamClient *client) {
     elsewhereAsked = CFAbsoluteTimeGetCurrent();
     if (answer != 1) {
         NSLog(@"[steam] not now: the game stays on the other device");
-        return NO;
+        return PlayHereDeclined;
     }
-    return TakeOver(client);
+    return TakeOver(client) ? PlayHereYes : PlayHereDeclined;
 }
 // Another device took over while the game played here (Steam ended this session for it): say so at once, with
 // Play Here to take it back, rather than leave the game to fail its next login.
@@ -352,22 +458,59 @@ __attribute__((visibility("default"), used)) void PocketSteamPlayHere(void) {
     dispatch_async(ElsewhereQueue(), ^{ TakeOver(OnlineSession()); });
 }
 
+// The game logs in and there is no ticket to give it. It says so in its own words, which do not say what to do, so
+// the app does: the sign-in at once when that is what is missing, or that Steam is out of reach.
+static void SayWhyNoTicket(void) {
+    static BOOL saying;   // main thread: one at a time
+    dispatch_async(dispatch_get_main_queue(), ^{
+        PocketSteamState state = PocketSteamCurrentState(NULL);
+        UIViewController *top = PocketTopController();
+        if (saying || !top) return;
+        if (state == PocketSteamStateOff || state == PocketSteamStateSignInNeeded) {
+            menuProblem = state == PocketSteamStateOff ? @"Sign in to Steam to play Brighter Shores online." : ExpiredText;
+            PocketSteamSignInAgain(top);
+            return;
+        }
+        saying = YES;
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            Ask(@"Can't Reach Steam", @"Brighter Shores signs in through Steam, and Steam isn't answering. Check that this device is online, then "
+                                      @"try again in the game. You're still signed in, and there's no need to restart Pocket.", @[@"OK"]);
+            dispatch_async(dispatch_get_main_queue(), ^{ saying = NO; });
+        });
+    });
+}
+
+static const NSTimeInterval TicketPatience = 40;   // for one login, over its tries
+static const int TicketTries = 4;
 static void BridgeWebTicket(const char *identity, PocketSteamTicketDone done, void *context) {
     NSString *service = @(identity ?: "");
     // One at a time: a second login while the first asks to play here waits for that answer.
     dispatch_async(ElsewhereQueue(), ^{
-        // Twice at most: a ticket Steam does not acknowledge means the connection had died, and
-        // OnlineSession makes it again for the second. A session that waits while another device plays
-        // plays here first (PlayHere), or makes none.
+        // A ticket Steam does not acknowledge means the connection had died, and OnlineSession makes it again for
+        // the next try. A session that waits while another device plays plays here first (PlayHere), or makes none.
         uint32_t crc = 0;
         NSData *ticket = nil;
-        for (int attempt = 0; attempt < 2 && !ticket; attempt++) {
+        BOOL declined = NO;
+        NSDate *asked = [NSDate date];
+        for (int attempt = 1; !ticket && attempt <= TicketTries; attempt++) {
+            if (attempt > 1) {
+                if ([NSDate.date timeIntervalSinceDate:asked] > TicketPatience) break;
+                [NSThread sleepForTimeInterval:attempt - 1];
+            }
+            [CurrentSession() checkAlive:3];   // (a connection that died quietly: found now, not by a ticket 10 s later)
             PocketSteamClient *client = OnlineSession();
-            if (client && !PlayHere(client)) break;
-            ticket = [client webTicketForIdentity:service crc:&crc];
+            if (!client) {
+                PocketSteamState state = PocketSteamCurrentState(NULL);
+                if (state == PocketSteamStateOff || state == PocketSteamStateSignInNeeded) break;
+                continue;
+            }
+            PlayHereAnswer here = PlayHere(client);
+            if ((declined = here == PlayHereDeclined)) break;
+            if (here == PlayHereYes) ticket = [client webTicketForIdentity:service crc:&crc];
         }
         NSLog(@"[steam] web API ticket for \"%@\": %@", service, ticket ? @"made and registered with Steam" : @"none");
         done(context, ticket ? 1 : 3, ticket.bytes, (uint32_t)ticket.length, crc);   // OK, or NoConnection
+        if (!ticket && !declined) SayWhyNoTicket();
     });
 }
 // The simulator's run (tools/run_simulator.py --env POCKET_STEAM_TEST_TICKET=SECONDS): that long after the
@@ -410,7 +553,15 @@ static NSDictionary *LoadLogin(void) {
     query[(__bridge id)kSecReturnData] = @YES;
     query[(__bridge id)kSecMatchLimit] = (__bridge id)kSecMatchLimitOne;
     CFTypeRef result = NULL;
-    if (SecItemCopyMatching((__bridge CFDictionaryRef)query, &result) != errSecSuccess) return nil;
+    OSStatus status = errSecSuccess;
+    // (the keychain not answering for a moment is not "no login kept")
+    for (int attempt = 0; attempt < 5; attempt++) {
+        if (attempt) [NSThread sleepForTimeInterval:0.1];
+        status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
+        if (status == errSecSuccess || status == errSecItemNotFound) break;
+        NSLog(@"[steam] the keychain could not be read (%d)", (int)status);
+    }
+    if (status != errSecSuccess) return nil;
     NSData *data = CFBridgingRelease(result);
     NSDictionary *login = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
     return [login isKindOfClass:NSDictionary.class] && [login[@"account"] isKindOfClass:NSString.class] &&
@@ -450,6 +601,25 @@ static void SaveLogin(NSDictionary *login) {
         status = SecItemAdd((__bridge CFDictionaryRef)add, NULL);
     }
     if (status != errSecSuccess) NSLog(@"[steam] the login could not be kept in the keychain (%d)", (int)status);
+}
+// The account in the kept login, so that the game has it from its start while Steam is still out of reach.
+static NSDictionary *WithAccount(NSDictionary *login, PocketSteamClient *client) {
+    if (!client.accountID) return login;
+    NSMutableDictionary *kept = [login mutableCopy];
+    kept[@"steamID"] = [NSString stringWithFormat:@"%llu", client.accountID];
+    if (client.personaName.length) kept[@"persona"] = client.personaName;
+    return kept;
+}
+NSArray<NSString *> *PocketSteamPrivateNames(void) {
+    os_unfair_lock_lock(&sessionLock);
+    NSDictionary *lent = lentLogin;
+    NSString *persona = lentPersona;
+    os_unfair_lock_unlock(&sessionLock);
+    NSMutableOrderedSet<NSString *> *names = [NSMutableOrderedSet orderedSet];
+    if (persona) [names addObject:persona];
+    for (NSDictionary *login in @[lent ?: @{}, LoadLogin() ?: @{}])
+        for (NSString *key in @[@"account", @"persona"]) if ([login[key] isKindOfClass:NSString.class]) [names addObject:login[key]];
+    return names.array;
 }
 static void ForgetLogin(void) {
     SecItemDelete((__bridge CFDictionaryRef)LoginQuery());
@@ -567,7 +737,9 @@ static NSString *EncryptedPassword(NSString *password, NSString *modulusHex, NSS
 @interface PocketSteamLaunch : NSObject
 @property(nonatomic, strong) UIViewController *presenter;
 @property(nonatomic, strong, nullable) UILabel *status;
-@property(nonatomic, copy) dispatch_block_t resume;
+@property(nonatomic, copy, nullable) dispatch_block_t resume;   // before the game: on to it. nil for a sign-in again while it runs
+@property(nonatomic, copy, nullable) dispatch_block_t closed;   // a sign-in again: it is over
+@property(nonatomic) BOOL refused;   // Steam refused the kept login: not used again by this sign-in
 // "Not Now" before the game (the menus without Steam) and for a sign-in again while it runs.
 @property(nonatomic, copy) NSString *cancelTitle;
 // The login this sign-in uses: kept (in the keychain) once its session is lent, not before.
@@ -577,6 +749,8 @@ static NSString *EncryptedPassword(NSString *password, NSString *modulusHex, NSS
 @property(nonatomic) BOOL playHere;   // the player chose to play here while the account plays elsewhere
 @property(nonatomic) BOOL playingStateAwaited;   // Steam's first playing session state waited for
 @property(nonatomic) BOOL tookOver;              // the game on the other device ended at this one's asking
+// The step shown says Steam is out of reach, with a login that works: Not Now goes on into the game, the login kept and tried again.
+@property(nonatomic) BOOL keepsLoginOnCancel;
 // The step shown is about another device playing: Not Now goes on into the game with the session, not offline.
 @property(nonatomic) BOOL keepsSessionOnCancel;
 @property(nonatomic, strong, nullable) PocketSignInViewController *screen;   // the sign-in's sheet, while it is up
@@ -613,6 +787,11 @@ static NSString *EncryptedPassword(NSString *password, NSString *modulusHex, NSS
     PocketSignInViewController *screen = [[PocketSignInViewController alloc] initWithCancelTitle:self.cancelTitle cancel:^{
         PocketSteamLaunch *launch = weakSelf;
         if (launch.keepsSessionOnCancel && launch.client) { [launch goOnNotPlaying]; return; }
+        if (launch.keepsLoginOnCancel && launch.resume && launch.login && !launch.needsGame) {
+            [launch dismissScreen];
+            [launch startKeepingLogin:launch.login client:launch.client];
+            return;
+        }
         PocketAnalyticsEvent(@"app-signin-later", nil);
         [weakSelf countSignIn:@"cancelled" error:nil];
         [weakSelf finishWithClient:nil];
@@ -663,6 +842,14 @@ static id CountedError(NSError *error) {
 - (void)start {
     [self.client disconnect];
     self.client = nil;
+#if TARGET_OS_SIMULATOR
+    // tools/run_simulator.py --env POCKET_STEAM_SIGN_IN=1: the game starts signed out, and the sign-in offered at its
+    // main menu goes through with the login named in the environment, as if the player had typed theirs.
+    if (NSProcessInfo.processInfo.environment[@"POCKET_STEAM_SIGN_IN"].length && SimulatorLogin()) {
+        if (self.resume) { [self startOffline:nil]; return; }
+        self.askFirst = NO;
+    }
+#endif
     if (self.askFirst) {
         self.askFirst = NO;
         self.account = LoadLogin()[@"account"];
@@ -678,7 +865,7 @@ static id CountedError(NSError *error) {
         return;
     }
 #endif
-    NSDictionary *login = self.login ?: SimulatorLogin() ?: LoadLogin();
+    NSDictionary *login = self.login ?: self.refused ? nil : SimulatorLogin() ?: LoadLogin();
     // Before the game, with nothing to sign in with: the game first, the sign-in at its main menu. (No game
     // yet: Steam is where it comes from, so the sign-in comes first.)
     if (!login && self.resume && !self.needsGame) { [self startOffline:nil]; return; }
@@ -692,41 +879,48 @@ static id CountedError(NSError *error) {
 - (void)startOffline:(nullable NSString *)problem {
     menuProblem = problem;
     SetState(problem ? PocketSteamStateSignInNeeded : PocketSteamStateOff,
-             problem ? @"Steam needs you to sign in again. Open Settings and choose Sign In to Steam." : @"Not signed in to Steam.");
+             problem ? SignInAgainText : @"Not signed in to Steam.");
     NSLog(@"[steam] starting the game offline; the sign-in is offered at its main menu");
     PocketGameUpdateBeforeLaunch(nil, nil, self.presenter, ^{ [self finishWithClient:nil]; });
 }
 
 // Before the game, Steam out of reach with a kept login: the game starts offline now, and the
-// keepalive signs in with the login as soon as Steam answers (OnlineSession), the account then
-// lent to the game as it plays.
-- (void)startKeepingLogin:(NSDictionary *)login client:(PocketSteamClient *)client {
+// keepalive signs in with the login as soon as Steam answers (OnlineSession). The game has the account from its
+// start, as the login keeps it, and a login to its servers waits for Steam (BridgeWebTicket).
+- (void)startKeepingLogin:(NSDictionary *)login client:(nullable PocketSteamClient *)client {
+    PocketGameUpdateBeforeLaunch(nil, nil, self.presenter, ^{ [self goOnWithoutSteam:login client:client]; });
+}
+- (void)goOnWithoutSteam:(NSDictionary *)login client:(nullable PocketSteamClient *)client {
     [client disconnect];
+    if (login != SimulatorLogin()) {
+        login = WithAccount(login, client);
+        SaveLogin(login);
+    }
     os_unfair_lock_lock(&sessionLock);
-    gameSession = client;
-    lentSteamID = 0;
-    lentPersona = nil;
+    gameSession = client && !client.online ? client : NewClient();   // (one that is offline: OnlineSession makes it again)
+    lentSteamID = client.accountID ?: strtoull([login[@"steamID"] UTF8String] ?: "0", NULL, 10);
+    lentPersona = client.personaName.length ? client.personaName : login[@"persona"];
     lentLogin = login;
     os_unfair_lock_unlock(&sessionLock);
-    SetState(PocketSteamStateUnreachable, @"Can't reach Steam right now. Brighter Pocket keeps trying; check the connection.");
+    SetState(PocketSteamStateUnreachable, UnreachableText);
     KeepSessionAlive();
-    NSLog(@"[steam] Steam out of reach; the game starts offline and the kept login is tried again");
-    PocketGameUpdateBeforeLaunch(nil, nil, self.presenter, ^{
-        launchSettled = YES;
-        self.finished = YES;
-        dispatch_block_t resume = self.resume;
-        if (resume) [NSTimer scheduledTimerWithTimeInterval:0 repeats:NO block:^(__unused NSTimer *timer) { resume(); }];
-    });
+    TestTicketLater();
+    NSLog(@"[steam] Steam out of reach; the game starts and the kept login is tried again");
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ CheckSession(); });
+    [self settle];
 }
 
 - (void)finishWithClient:(nullable PocketSteamClient *)client {
-    self.finished = YES;
+    signingInOver = NO;
     [self dismissScreen];
     if (client) {
         uint64_t steamID = client.accountID;   // (kept if Steam has ended the session meanwhile: made again on use)
         NSString *persona = client.personaName;
         NSDictionary *login = self.login;
-        if (login && login != SimulatorLogin()) SaveLogin(login);   // kept only now it works
+        if (login && login != SimulatorLogin()) {   // kept only now it works
+            login = WithAccount(login, client);
+            SaveLogin(login);
+        }
         os_unfair_lock_lock(&sessionLock);
         PocketSteamClient *previous = gameSession == client ? nil : gameSession;
         gameSession = client;
@@ -748,18 +942,26 @@ static id CountedError(NSError *error) {
         if (!current && PocketSteamCurrentState(NULL) != PocketSteamStateSignInNeeded) SetState(PocketSteamStateOff, @"Playing offline: not signed in to Steam.");
         else dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ CheckSession(); });
     }
-    launchSettled = YES;
+    [self settle];
+}
+- (void)settle {
+    self.finished = YES;
+    // (the first download put off: there is no game to go on to, and the launcher offers the sign-in again)
+    launchSettled = !self.needsGame;
     // Back to the launcher from a run-loop timer callout, never from a main-queue block (this
     // runs in one): the launcher enters the game there, and Developer service's memory
     // preparation waits on the main thread for replies the main queue delivers, which a
     // main-queue block would hold back for good (the platform's launcher enters guest code
     // from timer callouts for the same reason). A sign-in again from the game has no resume.
-    dispatch_block_t resume = self.resume;
+    dispatch_block_t resume = self.resume, closed = self.closed;
+    self.closed = nil;
     if (resume) [NSTimer scheduledTimerWithTimeInterval:0 repeats:NO block:^(__unused NSTimer *timer) { resume(); }];
+    if (closed) closed();
 }
 
 - (void)offerRetry:(NSError *)error {
     self.keepsSessionOnCancel = NO;
+    self.keepsLoginOnCancel = YES;
     [self countSignIn:@"failed" error:CountedError(error)];
     BOOL ours = [error.domain isEqualToString:PocketSteamErrorDomain];
     NSString *message = ours && error.code == PocketSteamErrorTimedOut
@@ -769,11 +971,15 @@ static id CountedError(NSError *error) {
         : ours && error.code < PocketSteamErrorNoServer
         ? @"Steam couldn't finish the sign-in just now. Wait a moment, then try again."
         : @"Brighter Pocket couldn't connect to Steam. Check that this device is online (Wi-Fi or mobile data), then try again.";
-    [[self shown] showProblem:@"Can’t Reach Steam" message:message detail:ErrorDetail(error) action:@"Try Again" handler:^{ [self start]; }];
+    [[self shown] showProblem:@"Can't Reach Steam" message:message detail:ErrorDetail(error) action:@"Try Again" handler:^{
+        self.keepsLoginOnCancel = NO;
+        [self start];
+    }];
 }
 
-// The remembered login: log on, then start the game's session. A login Steam no longer
-// accepts is forgotten and the player asked again.
+// The remembered login: log on, then start the game's session. A login Steam no longer accepts (it said so
+// twice: SignInKept) is not used again by this sign-in, and the player is asked again. It stays in the keychain
+// until another takes its place: if Steam was wrong about it, the next opening signs in.
 - (void)logOnWithLogin:(NSDictionary *)login {
     [self say:@"Signing in to Steam…"];
     self.account = login[@"account"];
@@ -781,24 +987,27 @@ static id CountedError(NSError *error) {
     // Over the game (no status line): the sheet at once, so the tap shows that it works.
     if (!self.status) [[self shown] showWaiting:@"Steam" text:@"Signing in with your kept sign-in…"];
     [self inBackground:^{
-        PocketSteamClient *client = [PocketSteamClient new];
+        NSDictionary *used = login;
         NSError *error = nil;
-        BOOL online = [client connect:&error] && [client logOnAccount:login[@"account"] refreshToken:login[@"refreshToken"] error:&error];
+        PocketSteamClient *client = SignInKept(&used, ^{ [self onMain:^{ [self say:@"Steam is slow to answer. Trying again…"]; }]; }, &error);
         [self onMain:^{
             self.client = client;
             self.playingStateAwaited = NO;   // (a new connection: Steam says again)
             self.tookOver = NO;
-            if (online) { [self startGameSession]; return; }
+            if (client) {
+                self.login = used;
+                [self startGameSession];
+                return;
+            }
             if (LoginRefused(error)) {
-                ForgetLogin();
+                self.refused = YES;
                 self.login = nil;
                 self.guardData = login[@"guardData"];
                 self.guardAccount = login[@"account"];
-                NSString *expired = @"Your Steam sign-in has expired. Sign in again to keep playing online.";
-                if (self.resume && !self.needsGame) [self startOffline:expired];
-                else [self askForCredentials:expired];
+                if (self.resume && !self.needsGame) [self startOffline:ExpiredText];
+                else [self askForCredentials:ExpiredText];
             } else if (self.resume && !self.needsGame) {
-                [self startKeepingLogin:login client:client];
+                [self startKeepingLogin:used client:nil];
             } else {
                 [self offerRetry:error];
             }
@@ -885,8 +1094,10 @@ static id CountedError(NSError *error) {
                 [self startGameSession];
                 return;
             }
-            if (![error.domain isEqualToString:PocketSteamErrorDomain] || error.code >= PocketSteamErrorNoServer) {
-                [self offerRetry:error];
+            if (!SteamAnswered(error) || SteamTrouble(error)) {
+                // The sign-in worked: into the game with it, tried again as it plays. Nothing to ask the player.
+                if (self.resume && !self.needsGame && self.login) [self startKeepingLogin:self.login client:client];
+                else [self offerRetry:error];
                 return;
             }
             [self countSignIn:@"failed" error:CountedError(error)];   // the account does not own the game
@@ -897,6 +1108,7 @@ static id CountedError(NSError *error) {
                                detail:ErrorDetail(error) action:@"Use Another Account" handler:^{
                 [client disconnect];
                 ForgetLogin();
+                self.login = nil;
                 [self askForCredentials:nil];
             }];
         }];
@@ -933,8 +1145,18 @@ static id CountedError(NSError *error) {
     // The first download takes minutes, and the app may be closed in the middle of it: the sign-in works, so it is
     // kept now, not asked for again.
     NSDictionary *login = self.login;
-    if (self.needsGame && login && login != SimulatorLogin()) SaveLogin(login);
-    PocketGameUpdateBeforeLaunch(client, ^PocketSteamClient *{ return [self onlineAgain]; }, self.presenter, ^{ [self finishWithClient:self.client]; });
+    if (login && login != SimulatorLogin()) SaveLogin(WithAccount(login, client));
+    PocketGameUpdateBeforeLaunch(client, ^PocketSteamClient *{ return [self onlineAgain]; }, self.presenter, ^{
+        // An update takes minutes, and the phone may have been locked or another app in front meanwhile: iOS closes the
+        // app's connections then. The game gets one that answers, or it would find itself signed out at its first login.
+        [self inBackground:^{
+            PocketSteamClient *online = [self onlineAgain];
+            [self onMain:^{
+                if (online) [self finishWithClient:online];
+                else [self goOnWithoutSteam:self.login client:self.client];
+            }];
+        }];
+    });
 }
 
 // Off the main thread: the client signed in for this start, or, when its connection has gone (the app left for a
@@ -944,19 +1166,23 @@ static id CountedError(NSError *error) {
     __block NSDictionary *login;
     dispatch_sync(dispatch_get_main_queue(), ^{ client = self.client; login = self.login; });
     if ([client checkAlive:5]) return client;
+    [self onMain:^{ [self say:@"Reconnecting to Steam…"]; }];
     BOOL played = client.startedGame;
-    PocketSteamClient *again = [PocketSteamClient new];
+    [client disconnect];   // the old connection first
     NSError *error = nil;
-    if (!login || ![again connect:&error] || ![again logOnAccount:login[@"account"] refreshToken:login[@"refreshToken"] error:&error]) {
+    PocketSteamClient *again = login ? SignInKept(&login, nil, &error) : nil;
+    if (!again) {
         NSLog(@"[steam] not online again: %@ %ld", error.domain, (long)error.code);
-        [again disconnect];
         return nil;
     }
     // (Steam is told of the game as before; it refuses while another device plays, and the game's login asks then)
-    if (played) [again startGame:BrighterShoresAppID error:NULL];
-    [client disconnect];
-    dispatch_sync(dispatch_get_main_queue(), ^{ self.client = again; });
-    NSLog(@"[steam] online again for the download");
+    if (played) {
+        [again awaitPlayingState:PlayingStateWait];
+        [again startGame:BrighterShoresAppID error:&error];
+        if (PlayingElsewhereError(error)) ownSessionUntil = CFAbsoluteTimeGetCurrent() + OwnSessionEnds;
+    }
+    dispatch_sync(dispatch_get_main_queue(), ^{ self.client = again; self.login = login; });
+    NSLog(@"[steam] online again before the game starts");
     return again;
 }
 
@@ -989,7 +1215,7 @@ static id CountedError(NSError *error) {
     self.attempt++;   // a poll from an earlier sign-in stops
     self.polling = NO;
     [self inBackground:^{
-        PocketSteamClient *client = [PocketSteamClient new];
+        PocketSteamClient *client = NewClient();
         NSError *error = nil;
         if (![client connect:&error]) { [self onMain:^{ [self offerRetry:error]; }]; return; }
         PocketProto request = {0};
@@ -1050,7 +1276,7 @@ static id CountedError(NSError *error) {
     if (![error.domain isEqualToString:PocketSteamErrorDomain] || error.code >= PocketSteamErrorNoServer) { [self offerRetry:error]; return; }
     if (error.code == ResultInvalidPassword)
         [self askForCredentials:@"That account name or password isn't right. Use your Steam account name, not your email address, "
-                                @"then check the password and try again." detail:ErrorDetail(error)];
+                                @"then check the password and try again."];
     else if (error.code == ResultRateLimitExceeded)
         [self askForCredentials:@"Too many sign-in attempts. Wait about 30 minutes, then try again." detail:ErrorDetail(error)];
     else if (error.code == ResultAccessDenied)
@@ -1238,7 +1464,11 @@ __attribute__((visibility("default"), used)) void PocketSteamSignInAgain(UIViewC
     // Unreachable: the kept login again (Try again); otherwise the account is asked for, so
     // another one can be chosen.
     again.askFirst = PocketSteamCurrentState(NULL) != PocketSteamStateUnreachable;
-    again.resume = ^{ again = nil; };
+    // No resume: that is for before the game. With one (up to 0.9.7), a sign-in over the running game went the way of
+    // a launch: the session waited until a game update had downloaded, unseen, and the update took the place of the
+    // game that ran.
+    again.closed = ^{ again = nil; };
+    signingInOver = YES;
     [again start];
 }
 
@@ -1258,6 +1488,11 @@ __attribute__((visibility("default"), used)) void PocketSteamEndSession(void) {
     NSLog(@"[steam] signed out by the player; the kept login is forgotten");
     PocketAnalyticsEvent(@"app-signout", nil);
     SetState(PocketSteamStateOff, @"Signed out of Steam.");
+}
+
+void PocketSteamCloseSession(void) {
+    signingInOver = YES;   // (not made again)
+    [CurrentSession() disconnect];
 }
 
 NSString *PocketSteamSignOut(void) {

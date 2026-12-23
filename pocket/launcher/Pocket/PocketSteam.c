@@ -65,7 +65,7 @@ struct PocketSteamSession {
     PocketSteamStatus status;
     int result, heartbeat_seconds;
     int playing_blocked;             // a game runs on another of the account's sessions
-    uint32_t playing_app;
+    uint32_t playing_app, login_id;   // (login_id: pocket_steam_set_login_id)
     unsigned playing_states;         // playing session states Steam has sent
     uint64_t steam_id, next_job;
     int32_t session_id;
@@ -244,12 +244,23 @@ void pocket_steam_hello(PocketSteamSession *s) {
     if (s->status == POCKET_STEAM_DISCONNECTED) s->status = POCKET_STEAM_CONNECTED;
 }
 
-// CMsgClientLogon, as Tolkara's Steam Cloud client sends it: the protocol, a random login ID
+PocketSteamLogonAnswer pocket_steam_logon_answer(int result) {
+    switch (result) {
+    case 1: return POCKET_STEAM_LOGON_OK;
+    case 5: case 15: case 26: case 27: return POCKET_STEAM_LOGON_REFUSED;   // InvalidPassword, AccessDenied, Revoked, Expired
+    case 84: case 87: return POCKET_STEAM_LOGON_WAIT;                       // RateLimitExceeded, AccountLoginDeniedThrottle
+    default: return POCKET_STEAM_LOGON_AGAIN;   // Fail, NoConnection, Busy, Timeout, ServiceUnavailable, TryAnotherCM, ...
+    }
+}
+
+void pocket_steam_set_login_id(PocketSteamSession *s, uint32_t login_id) { s->login_id = login_id; }
+
+// CMsgClientLogon, as Tolkara's Steam Cloud client sends it: the protocol, a login ID
 // (Steam ends an older session with the same one), and the refresh token as the access token.
 void pocket_steam_logon(PocketSteamSession *s, const char *account, const char *refresh_token,
                         const char *machine_name) {
-    uint32_t login_id;
-    s->random(&login_id, sizeof login_id);
+    uint32_t login_id = s->login_id;
+    if (!login_id) s->random(&login_id, sizeof login_id);
     PocketProto address = {0}, body = {0};
     varint(&address, (1 << 3) | 5);   // CMsgIPAddress.v4, fixed32
     little(&address, login_id, 4);

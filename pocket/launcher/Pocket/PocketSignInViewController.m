@@ -1,9 +1,12 @@
 // The Steam sign-in's screens (PocketSignInViewController.h): each step is a PocketSignInStep,
 // an inset grouped list of up to four sections: what to know (a problem first, in red), the
-// fields, a waiting row, and the step's action, with a small line for support under the last.
+// fields, a waiting row, and the step's action, with Share Bug Report under it when something failed
+// (PocketReports.h) and a small line for support under the last.
 #import "PocketSignInViewController.h"
 #import "PocketCompanion.h"
 #import "PocketGameUpdates.h"
+#import "PocketReports.h"
+#import "PocketTheme.h"
 
 static const NSUInteger CodeLength = 5;   // a Steam Guard code: five letters and digits
 
@@ -15,6 +18,7 @@ typedef NS_ENUM(NSInteger, StepSection) { SectionInfo, SectionFields, SectionWai
 @property(nonatomic, copy, nullable) dispatch_block_t action, back;
 @property(nonatomic, nullable) UIBarButtonItem *primary;   // Sign In, Continue: enabled once the fields are filled in
 @property(nonatomic) BOOL busy;
+@property(nonatomic) BOOL failed;   // something went wrong that a report can explain
 @end
 
 @implementation PocketSignInStep
@@ -24,6 +28,7 @@ typedef NS_ENUM(NSInteger, StepSection) { SectionInfo, SectionFields, SectionWai
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
+    PocketStyleList(self);
     [self.tableView registerClass:UITableViewCell.class forCellReuseIdentifier:@"row"];
     self.tableView.keyboardDismissMode = UIScrollViewKeyboardDismissModeInteractive;
     self.navigationItem.rightBarButtonItem = self.primary;
@@ -35,16 +40,9 @@ typedef NS_ENUM(NSInteger, StepSection) { SectionInfo, SectionFields, SectionWai
     [first becomeFirstResponder];
     UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, self.problem ?: self.message);
 }
-// A screen with a camera at one side only (the iPhone Duo's outer screen held upright, its
-// camera at a corner) gives that side a safe-area inset all the way down, which left a band of
-// the list empty: the list goes edge to edge then, the navigation bar still clear of it. With
-// insets on both sides (an iPhone's notch in landscape), the list keeps to the safe area.
 - (void)viewSafeAreaInsetsDidChange {
     [super viewSafeAreaInsetsDidChange];
-    UIEdgeInsets safe = self.view.window.safeAreaInsets;
-    BOOL oneSide = (safe.left > 0) != (safe.right > 0);
-    self.tableView.insetsLayoutMarginsFromSafeArea = !oneSide;
-    self.tableView.insetsContentViewsToSafeArea = !oneSide;
+    PocketFitList(self);
 }
 // Back (the button or the swipe): the step before is the account again.
 - (void)viewDidDisappear:(BOOL)animated {
@@ -57,7 +55,7 @@ typedef NS_ENUM(NSInteger, StepSection) { SectionInfo, SectionFields, SectionWai
         case SectionInfo: return self.message.length || self.problem.length;
         case SectionFields: return self.fields.count > 0;
         case SectionWaiting: return self.waiting.length > 0;
-        case SectionAction: return self.actionTitle.length > 0;
+        case SectionAction: return self.actionTitle.length > 0 || self.failed;
         default: return NO;
     }
 }
@@ -70,6 +68,7 @@ typedef NS_ENUM(NSInteger, StepSection) { SectionInfo, SectionFields, SectionWai
 - (NSInteger)tableView:(__unused UITableView *)table numberOfRowsInSection:(NSInteger)section {
     if (![self has:section]) return 0;
     if (section == SectionInfo) return (self.problem.length ? 1 : 0) + (self.message.length ? 1 : 0);
+    if (section == SectionAction) return (self.actionTitle.length ? 1 : 0) + (self.failed ? 1 : 0);
     return section == SectionFields ? (NSInteger)self.fields.count : 1;
 }
 - (NSString *)tableView:(__unused UITableView *)table titleForFooterInSection:(NSInteger)section {
@@ -87,18 +86,17 @@ typedef NS_ENUM(NSInteger, StepSection) { SectionInfo, SectionFields, SectionWai
 
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"row" forIndexPath:path];
-    cell.insetsLayoutMarginsFromSafeArea = table.insetsLayoutMarginsFromSafeArea;   // edge to edge with the list
+    PocketStyleRow(cell, table);
     for (UIView *old in cell.contentView.subviews) [old removeFromSuperview];
     cell.accessoryView = nil;
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
-    UIListContentConfiguration *content = [UIListContentConfiguration cellConfiguration];
+    cell.accessibilityTraits = UIAccessibilityTraitNone;
+    UIListContentConfiguration *content = PocketRowContent([UIListContentConfiguration cellConfiguration]);
     switch ((StepSection)path.section) {
         case SectionInfo: {
             BOOL problem = self.problem.length && path.row == 0;
             content.text = problem ? self.problem : self.message;
-            content.image = [UIImage systemImageNamed:problem ? @"exclamationmark.triangle.fill" : @"info.circle"];
-            content.imageProperties.tintColor = problem ? UIColor.systemRedColor : UIColor.secondaryLabelColor;
-            if (problem) content.textProperties.color = UIColor.systemRedColor;
+            if (problem) content.textProperties.color = PocketBad();
             break;
         }
         case SectionFields: {
@@ -118,15 +116,15 @@ typedef NS_ENUM(NSInteger, StepSection) { SectionInfo, SectionFields, SectionWai
         }
         case SectionWaiting: {
             content.text = self.waiting;
-            content.textProperties.color = UIColor.secondaryLabelColor;
+            content.textProperties.color = PocketDimText();
             UIActivityIndicatorView *spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
             [spinner startAnimating];
             cell.accessoryView = spinner;
             break;
         }
         case SectionAction:
-            content.text = self.actionTitle;
-            content.textProperties.color = self.busy ? UIColor.tertiaryLabelColor : self.view.tintColor;
+            content.text = [self isReport:path] ? @"Share Bug Report" : self.actionTitle;
+            content.textProperties.color = self.busy ? UIColor.tertiaryLabelColor : PocketGold();
             cell.selectionStyle = UITableViewCellSelectionStyleDefault;
             cell.accessibilityTraits = UIAccessibilityTraitButton;
             break;
@@ -140,8 +138,11 @@ typedef NS_ENUM(NSInteger, StepSection) { SectionInfo, SectionFields, SectionWai
 }
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
     [table deselectRowAtIndexPath:path animated:YES];
-    if (path.section == SectionAction && !self.busy && self.action) self.action();
+    if (path.section != SectionAction || self.busy) return;
+    if ([self isReport:path]) PocketShareReport(self, [table cellForRowAtIndexPath:path]);
+    else if (self.action) self.action();
 }
+- (BOOL)isReport:(NSIndexPath *)path { return path.section == SectionAction && self.failed && path.row == (self.actionTitle.length ? 1 : 0); }
 
 - (void)setBusy:(BOOL)busy {
     _busy = busy;
@@ -180,6 +181,10 @@ typedef NS_ENUM(NSInteger, StepSection) { SectionInfo, SectionFields, SectionWai
     self.modalInPresentation = YES;   // a way on is chosen, never swiped away
     return self;
 }
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.tintColor = PocketGold();
+}
 
 // Full screen on a phone: no status bar, as over the game, so the sheet has the whole width
 // (on the iPhone Duo's outer screen held upright, the status bar takes a column at the side).
@@ -217,6 +222,7 @@ typedef NS_ENUM(NSInteger, StepSection) { SectionInfo, SectionFields, SectionWai
     UITextField *field = [UITextField new];
     field.placeholder = placeholder;
     field.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    field.textColor = PocketText();
     field.adjustsFontForContentSizeCategory = YES;
     field.clearButtonMode = UITextFieldViewModeWhileEditing;
     field.delegate = self;
@@ -258,6 +264,8 @@ typedef NS_ENUM(NSInteger, StepSection) { SectionInfo, SectionFields, SectionWai
     step.fields = @[name, password];
     step.fieldsNote = @"Your password goes only to Steam. This device keeps Steam's sign-in in its keychain, so you won't be asked every time.";
     step.detail = detail;
+    step.failed = detail != nil;   // (Steam's or the connection's error, not a password mistyped or a sign-in that ran out)
+    if (problem) PocketReportsNote(problem);
     step.primary = [[UIBarButtonItem alloc] initWithTitle:@"Sign In" style:UIBarButtonItemStyleDone target:self action:@selector(submitCredentials)];
     _submitCredentials = [submit copy];
     [self show:step title:@"Steam" pushed:NO];
@@ -279,7 +287,7 @@ typedef NS_ENUM(NSInteger, StepSection) { SectionInfo, SectionFields, SectionWai
     code.returnKeyType = UIReturnKeyGo;
     code.clearButtonMode = UITextFieldViewModeNever;
     UIFont *font = [UIFont monospacedSystemFontOfSize:[UIFont preferredFontForTextStyle:UIFontTextStyleTitle2].pointSize weight:UIFontWeightSemibold];
-    code.defaultTextAttributes = @{NSFontAttributeName: font, NSForegroundColorAttributeName: UIColor.labelColor, NSKernAttributeName: @6};
+    code.defaultTextAttributes = @{NSFontAttributeName: font, NSForegroundColorAttributeName: PocketText(), NSKernAttributeName: @6};
     code.textAlignment = NSTextAlignmentCenter;   // after the attributes, which set it too
     _code = code;
 
@@ -319,6 +327,8 @@ typedef NS_ENUM(NSInteger, StepSection) { SectionInfo, SectionFields, SectionWai
     PocketSignInStep *step = [PocketSignInStep new];
     step.problem = message;
     step.detail = detail;
+    step.failed = YES;
+    PocketReportsNote([NSString stringWithFormat:@"%@. %@ %@", title, message, detail ?: @""]);
     step.actionTitle = action;
     __weak PocketSignInStep *weakStep = step;
     step.action = ^{
@@ -380,7 +390,7 @@ typedef NS_ENUM(NSInteger, StepSection) { SectionInfo, SectionFields, SectionWai
     UIButton *eye = (UIButton *)_password.rightView;
     UIButtonConfiguration *configuration = eye.configuration;
     configuration.image = [UIImage systemImageNamed:shown ? @"eye.slash" : @"eye"];
-    configuration.baseForegroundColor = UIColor.secondaryLabelColor;
+    configuration.baseForegroundColor = PocketDimText();
     configuration.contentInsets = NSDirectionalEdgeInsetsMake(0, 8, 0, 0);
     eye.configuration = configuration;
     eye.accessibilityLabel = shown ? @"Hide Password" : @"Show Password";

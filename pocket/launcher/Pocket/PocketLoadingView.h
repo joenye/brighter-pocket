@@ -1,8 +1,8 @@
 // The screen the app shows while Brighter Shores starts (pocket/patches/0027 makes it the
 // launcher's status screen): the app's lockup, what is happening in plain words, and a progress
-// bar from the runtime log. The launcher's own technical status (its text, the elapsed time,
-// the startup activity, Diagnostics) stays, folded away under Details; a failure is always
-// shown in full.
+// bar from the runtime log. A start that fails says what to do, with Close Pocket and Share Bug Report
+// (PocketReports.h). The launcher's own technical status (its text, the elapsed time, the startup
+// activity, Diagnostics) shows in development runs only, under Details.
 #import <UIKit/UIKit.h>
 
 NS_ASSUME_NONNULL_BEGIN
@@ -20,8 +20,15 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)watchLog:(NSString *)path;
 // The start ended (stopped, refused, or the game closed): the status text becomes the message.
 - (void)showStopped;
-// Details offered or not (waiting for the game to arrive: there is nothing under it to see).
-- (void)setDetailsOffered:(BOOL)offered;
+// Something for the player to read and choose about: a title and a message in place of the step, the buttons at the foot
+// of the screen (PocketButton: the main one first). hideMessage brings the step back.
+- (void)showTitle:(NSString *)title message:(NSString *)message buttons:(NSArray<UIButton *> *)buttons;
+- (void)hideMessage;
+// Development runs: the launcher's technical views, under Details.
+- (void)offerDetails;
 @end
+
+// When Apple's signature for this build runs out, or nil without one (the simulator, an unsigned build).
+FOUNDATION_EXPORT NSDate *_Nullable PocketSignatureExpiry(void);
 
 NS_ASSUME_NONNULL_END

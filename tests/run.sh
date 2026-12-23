@@ -71,6 +71,11 @@ xcrun clang -fobjc-arc -O1 -g -Wall -Wextra -Werror -Wno-nullability-completenes
 rm -rf "$OUT/depot-resume" && mkdir -p "$OUT/depot-resume"
 "$OUT/depot_resume_test" "$OUT/depot-resume"
 
+step "what a report leaves out, and when Pocket says it closed unexpectedly (host)"
+xcrun clang -fobjc-arc -O1 -g -Wall -Wextra -Werror "${SAN[@]}" -fno-sanitize-recover=all -iquote pocket/launcher/Pocket \
+    tests/reports_test.m pocket/launcher/Pocket/PocketReportText.m -framework Foundation -o "$OUT/reports_test"
+"$OUT/reports_test"
+
 step "touch trackpad gestures (host)"
 cc -std=c11 -Wall -Wextra -Werror -O1 -g "${SAN[@]}" -fno-sanitize-recover=all -I"$OUT/platform/translation/AppKit" \
     tests/trackpad_test.c "$OUT/platform/translation/AppKit/TouchTrackpad.c" -o "$OUT/trackpad_test"

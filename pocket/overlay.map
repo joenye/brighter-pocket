@@ -46,6 +46,12 @@ pocket/translation/AppKit/PocketCompat.m translation/AppKit/PocketCompat.m add
 # The in-game settings: a button beside the on-screen controls, its sheet, the performance overlay (called by pocket/patches/0010)
 pocket/translation/AppKit/PocketSettings.h translation/AppKit/PocketSettings.h add
 pocket/translation/AppKit/PocketSettings.m translation/AppKit/PocketSettings.m add
+# How the app's own screens look, and the reports a player shares when something goes wrong (called by pocket/patches/0049; the settings find the report with dlsym)
+pocket/launcher/Pocket/PocketTheme.h launcher/Pocket/PocketTheme.h add
+pocket/launcher/Pocket/PocketReports.h launcher/Pocket/PocketReports.h add
+pocket/launcher/Pocket/PocketReports.m launcher/Pocket/PocketReports.m add
+pocket/launcher/Pocket/PocketReportText.h launcher/Pocket/PocketReportText.h add
+pocket/launcher/Pocket/PocketReportText.m launcher/Pocket/PocketReportText.m add
 # The loading screen while the game starts (made the launcher's status screen by pocket/patches/0027)
 pocket/launcher/Pocket/PocketLoadingView.h launcher/Pocket/PocketLoadingView.h add
 pocket/launcher/Pocket/PocketLoadingView.m launcher/Pocket/PocketLoadingView.m add

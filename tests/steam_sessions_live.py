@@ -3,7 +3,7 @@
 refresh token DepotDownloader remembers (passed in the environment, never printed). One run is one of the
 account's sessions; run two at once to see what Steam does when both play.
 
-usage: .venv/bin/python tests/steam_sessions_live.py [--play] [--take-over] [--ticket ID] [--seconds N] [--name NAME]
+usage: .venv/bin/python tests/steam_sessions_live.py [--play] [--take-over] [--ticket ID] [--seconds N] [--name NAME] [--login-id N]
 """
 import os
 import subprocess

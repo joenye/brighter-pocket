@@ -2,6 +2,7 @@
 // reads, against the app's own; said in the in-game settings and once a version at the main menu.
 #import "PocketAppUpdates.h"
 #import "PocketCompanion.h"
+#import "PocketTheme.h"
 #include <stdatomic.h>
 
 NSString *const PocketAppUpdateDidChangeNotification = @"PocketAppUpdateDidChange";
@@ -160,6 +161,7 @@ static void TellIfNew(void) {
     UIAlertAction *ok = [UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleCancel handler:nil];
     [alert addAction:ok];
     alert.preferredAction = ok;
+    PocketStyleAlert(alert);
     NSLog(@"[app-update] telling of %@", latest);
     [presenter presentViewController:alert animated:YES completion:nil];
 }
@@ -170,7 +172,7 @@ void PocketAppUpdatesGameReady(UIViewController *presenter) {
 }
 
 // The in-game settings' Brighter Pocket section (found with dlsym): the app's version, whether a check is under
-// way, when the last one answered, and Check Update.
+// way, when the last one answered, and Check for Updates.
 __attribute__((visibility("default"), used)) NSString *PocketAppVersion(void) {
     NSDate *released = Released();
     if (!released) return [@"v" stringByAppendingString:CurrentVersion()];

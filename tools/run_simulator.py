@@ -30,6 +30,10 @@ Another device playing (its window takes no taps): --env POCKET_STEAM_ELSEWHERE=
 answers the question itself; --env POCKET_STEAM_TEST_TICKET=SECONDS asks for a ticket as the game's login
 does, that long after the session is lent. tests/steam_sessions_live.py is the other device.
 
+A sign-in over the running game: --env POCKET_STEAM_SIGN_IN=1 starts the game signed out, and the sign-in at its
+main menu goes through by itself. With an older client in client/, the game update then downloads as the game runs,
+and --env POCKET_RESTART=close answers Restart to Update.
+
 --local-signing runs the game's code as Local signing does on a device: from a page container,
 a copy of the client's own __TEXT pages (built for the simulator, signed ad hoc), which the
 runtime matches to the executable before it maps those pages. The executable is unchanged.

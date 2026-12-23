@@ -17,7 +17,8 @@
 //   orientations (patch 0012).
 // - Safe-area border: the game's view inside the safe area (notch, Dynamic Island, rounded
 //   corners, home indicator), black around it; UIKit gives each screen's own insets. Off by
-//   default: the game uses the whole screen.
+//   default: the game uses the whole screen. The on-screen buttons go into the black then,
+//   where they fit.
 // - Input: touch (a finger is the mouse, where it touches) or cursor (Tolkara's touch
 //   trackpad: slide to move the cursor, tap to click, double-tap or tap with two fingers to
 //   right-click, two fingers to scroll); and pinch to zoom, two fingers pinching as the
@@ -28,20 +29,25 @@
 //   the keyboard's button at the corner and the handle furthest from it. With them at the top,
 //   a notice shows at the bottom instead, and with them at the top left the performance
 //   overlay moves to the top right.
+// - Help: Share Bug Report (launcher/Pocket/PocketReports.h), and the way to our Discord.
 // - Privacy: Anonymous Usage Counts, on unless turned off (launcher/Pocket/PocketAnalytics.h
 //   says what is sent and what never is).
-// - About: the app's icon, name and version, links to Brighter Atlas and to Tolkara, and the
-//   credit to Tolkara, which the app runs on.
+// - About: links to Brighter Atlas and to Tolkara, and the credit to Tolkara, which the app
+//   runs on. (The version, and until when the app works, are under Brighter Pocket.)
+//
+// The look is launcher/Pocket/PocketTheme.h's, as the launcher's own screens have it.
 //
 // Development: --open-settings opens the sheet when the game's window appears (--open-builds,
 // its Builds screen; --open-about, scrolled to About);
 // --settings-demo then closes it and changes the settings one by one over the game, three seconds apart.
 #import "PocketSettings.h"
+#import "../../launcher/Pocket/PocketTheme.h"
 // The resolution the game is drawn at (translation/AppKit/AppKit.m, patch 0046).
 CGFloat AKResolution(void);
 void AKSetResolution(CGFloat share);
 #import "AKSupport.h"
 #import "TouchControls.h"
+#import <objc/message.h>
 #import <objc/runtime.h>
 #include <dlfcn.h>
 
@@ -89,6 +95,15 @@ static NSString *const GameStartedNotification = @"PocketGameStarted";
 static UIViewController *buildsScreen(void) {
     UIViewController *(*screen)(void) = (UIViewController *(*)(void))dlsym(RTLD_DEFAULT, "PocketBuildsViewController");
     return screen ? screen() : nil;
+}
+// A game update downloaded while the game runs, which waits for a restart, and the launcher's question that does it.
+static BOOL needsRestart(void) {
+    BOOL (*needs)(void) = (BOOL (*)(void))dlsym(RTLD_DEFAULT, "PocketBuildsNeedsRestart");
+    return needs && needs();
+}
+static void restartToUpdate(void) {
+    void (*restart)(void) = (void (*)(void))dlsym(RTLD_DEFAULT, "PocketBuildsRestart");
+    if (restart) restart();
 }
 static void gameReady(UIViewController *presenter) {
     void (*ready)(UIViewController *) = (void (*)(UIViewController *))dlsym(RTLD_DEFAULT, "PocketSteamGameReady");
@@ -166,12 +181,29 @@ static NSArray<NSNumber *> *frameRates(NSInteger maximum) {
 - (BOOL)prefersStatusBarHidden { return YES; }
 @end
 
+static UIEditingInteractionConfiguration noEditingInteraction(__unused id self, __unused SEL selector) { return UIEditingInteractionConfigurationNone; }
+
 // The display link's target: it only asks Core Animation for the rate (a link retains its target).
 @interface PocketDisplayRate : NSObject
 @end
 @implementation PocketDisplayRate
 - (void)tick:(CADisplayLink *)link { (void)link; }
 @end
+
+// Hands the touches over the on-screen controls to them where they lie outside the game's view, in the black
+// border: a view gets no touches beyond its superview's bounds.
+@interface PocketReach : UIView
+@property(nonatomic, weak) UIView *target;
+@end
+@implementation PocketReach
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *target = self.target;
+    return target.hidden ? nil : [target hitTest:[self convertPoint:point toView:target] withEvent:event];
+}
+@end
+
+// Where the on-screen buttons go beside the game, in the border "Keep Clear of Notch and Corners" leaves black.
+typedef struct { BOOL found, left; CGFloat center, skip; } ButtonStrip;   // center: from that side's edge; skip: past the camera, from the corner
 
 @class PocketSettingsPanel;
 @interface PocketSettings : NSObject <UIAdaptivePresentationControllerDelegate>
@@ -219,20 +251,23 @@ static NSDate *SignatureExpiry(void) {
     });
     return expiry;
 }
+// Two days or less before then.
+static BOOL EndsSoon(void) { return SignatureExpiry() && SignatureExpiry().timeIntervalSinceNow < 2 * 86400; }
 
 // The sheet: an inset grouped list, as the Settings app shows. Each row reads the setting it
 // shows, so a reload shows what is kept; each change goes through PocketSettings.
-typedef NS_ENUM(NSInteger, PanelSection) { PanelUpdate, PanelSteam, PanelGame, PanelPocket, PanelDisplay, PanelControls, PanelPrivacy, PanelAbout, PanelSectionCount };
+typedef NS_ENUM(NSInteger, PanelSection) { PanelUpdate, PanelSteam, PanelGame, PanelPocket, PanelDisplay, PanelControls, PanelHelp, PanelPrivacy, PanelAbout, PanelSectionCount };
 typedef NS_ENUM(NSInteger, PanelRow) {
-    RowAppUpdate, RowSteamStatus, RowPlayHere, RowSignIn, RowSignOut, RowGameVersion, RowGameCheck, RowPocketVersion, RowCheckUpdates,
+    RowAppUpdate, RowSteamStatus, RowPlayHere, RowSignIn, RowSignOut, RowGameVersion, RowGameRestart, RowGameCheck, RowPocketVersion, RowWorksUntil, RowCheckUpdates,
     RowOverlay, RowFrameRate, RowResolution, RowOrientation, RowSafeArea,
     RowInput, RowCursorSpeed, RowPinch, RowButtonsCorner, RowButtonsDirection,
     RowUsageCounts,
-    RowAboutApp, RowAboutSource, RowAboutAtlas, RowAboutTolkara,
+    RowShareReport, RowDiscord, RowAboutSource, RowAboutAtlas, RowAboutTolkara,
 };
 // The About section's links.
 static NSString *const SourceURL = @"https://github.com/joenye/brighter-pocket";
 static NSString *const WhatsNewURL = @"https://brighteratlas.com/whats-new?for=pocket";
+static NSString *const DiscordURL = @"https://discord.gg/XQeGGaBexH";
 static NSString *const AtlasURL = @"https://brighteratlas.com";
 static NSString *const TolkaraURL = @"https://github.com/tolkara/tolkara";
 
@@ -244,7 +279,7 @@ static NSString *const TolkaraURL = @"https://github.com/tolkara/tolkara";
 
 @implementation PocketSettingsPanel {
     __weak PocketSettings *_settings;
-    NSDate *_gameAsked, *_appAsked;   // when the player tapped each Check Update (its answer said a moment)
+    NSDate *_gameAsked, *_appAsked;   // when the player tapped each Check for Updates (its answer said a moment)
 }
 
 - (instancetype)initWithSettings:(PocketSettings *)settings {
@@ -256,6 +291,7 @@ static NSString *const TolkaraURL = @"https://github.com/tolkara/tolkara";
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
+    PocketStyleList(self);
     [self.tableView registerClass:UITableViewCell.class forCellReuseIdentifier:@"row"];
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"Done" style:UIBarButtonItemStyleDone
                                                                              target:self action:@selector(done)];
@@ -264,16 +300,9 @@ static NSString *const TolkaraURL = @"https://github.com/tolkara/tolkara";
 }
 - (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self]; }
 - (void)done { [_settings closePanel]; }
-// A screen with a camera at one side only (the iPhone Duo's outer screen held upright, its
-// camera at a corner) gives that side a safe-area inset all the way down, which left a band of
-// the list empty: the list goes edge to edge then, the navigation bar still clear of it. With
-// insets on both sides (an iPhone's notch in landscape), the list keeps to the safe area.
 - (void)viewSafeAreaInsetsDidChange {
     [super viewSafeAreaInsetsDidChange];
-    UIEdgeInsets safe = self.view.window.safeAreaInsets;
-    BOOL oneSide = (safe.left > 0) != (safe.right > 0);
-    self.tableView.insetsLayoutMarginsFromSafeArea = !oneSide;
-    self.tableView.insetsContentViewsToSafeArea = !oneSide;
+    PocketFitList(self);
 }
 
 - (BOOL)hasSteam { return dlsym(RTLD_DEFAULT, "PocketSteamCurrentState") != NULL; }
@@ -289,16 +318,26 @@ static NSString *const TolkaraURL = @"https://github.com/tolkara/tolkara";
                 return @[@(RowSteamStatus), @(RowPlayHere), @(RowSignOut)];
             return steamState(NULL) == SteamOff || steamState(NULL) == SteamSignInNeeded
                 ? @[@(RowSteamStatus), @(RowSignIn)] : @[@(RowSteamStatus), @(RowSignOut)];
-        // (the game's build and Brighter Pocket's version, each with Check Update: the same two rows)
-        case PanelGame: return dlsym(RTLD_DEFAULT, "PocketBuildsCheckNow") ? @[@(RowGameVersion), @(RowGameCheck)] : @[];
+        // (the game's build and Brighter Pocket's version, each with Check for Updates: the same two rows)
+        // (an update that waits for a restart takes Check for Updates's place: there is nothing left to check)
+        case PanelGame:
+            if (!dlsym(RTLD_DEFAULT, "PocketBuildsCheckNow")) return @[];
+            return needsRestart() ? @[@(RowGameVersion), @(RowGameRestart)] : @[@(RowGameVersion), @(RowGameCheck)];
         // (the app's version and its own updates, under the game's builds)
-        case PanelPocket: return dlsym(RTLD_DEFAULT, "PocketAppUpdatesCheckNow") ? @[@(RowPocketVersion), @(RowCheckUpdates)] : @[];
+        // (and until when Apple's signature lets it open: renewed from the companion)
+        case PanelPocket: {
+            NSMutableArray<NSNumber *> *rows = [NSMutableArray arrayWithObject:@(RowPocketVersion)];
+            if (SignatureExpiry()) [rows addObject:@(RowWorksUntil)];
+            if (dlsym(RTLD_DEFAULT, "PocketAppUpdatesCheckNow")) [rows addObject:@(RowCheckUpdates)];
+            return rows;
+        }
         case PanelDisplay: return @[@(RowOverlay), @(RowFrameRate), @(RowResolution), @(RowOrientation), @(RowSafeArea)];
         case PanelControls:
             return [_settings cursor] ? @[@(RowInput), @(RowCursorSpeed), @(RowPinch), @(RowButtonsCorner), @(RowButtonsDirection)]
                                       : @[@(RowInput), @(RowPinch), @(RowButtonsCorner), @(RowButtonsDirection)];
+        case PanelHelp: return dlsym(RTLD_DEFAULT, "PocketShareReport") ? @[@(RowShareReport), @(RowDiscord)] : @[@(RowDiscord)];
         case PanelPrivacy: return hasUsageCounts() ? @[@(RowUsageCounts)] : @[];
-        case PanelAbout: return @[@(RowAboutApp), @(RowAboutSource), @(RowAboutAtlas), @(RowAboutTolkara)];
+        case PanelAbout: return @[@(RowAboutSource), @(RowAboutAtlas), @(RowAboutTolkara)];
         default: return @[];
     }
 }
@@ -306,9 +345,16 @@ static NSString *const TolkaraURL = @"https://github.com/tolkara/tolkara";
 
 - (NSInteger)numberOfSectionsInTableView:(__unused UITableView *)table { return PanelSectionCount; }
 - (NSInteger)tableView:(__unused UITableView *)table numberOfRowsInSection:(NSInteger)section { return (NSInteger)[self rowsIn:section].count; }
+// (a section without rows takes no room: the list starts at its first heading)
+- (CGFloat)tableView:(__unused UITableView *)table heightForHeaderInSection:(NSInteger)section {
+    return [self rowsIn:section].count ? UITableViewAutomaticDimension : CGFLOAT_MIN;
+}
+- (CGFloat)tableView:(__unused UITableView *)table heightForFooterInSection:(NSInteger)section {
+    return [self rowsIn:section].count ? UITableViewAutomaticDimension : CGFLOAT_MIN;
+}
 - (NSString *)tableView:(__unused UITableView *)table titleForHeaderInSection:(NSInteger)section {
     if (![self rowsIn:section].count) return nil;
-    return @[@"Update", @"Steam", @"Brighter Shores", @"Brighter Pocket", @"Display", @"Controls", @"Privacy", @"About"][(NSUInteger)section];
+    return @[@"Update", @"Steam", @"Brighter Shores", @"Brighter Pocket", @"Display", @"Controls", @"Help", @"Privacy", @"About"][(NSUInteger)section];
 }
 - (NSString *)tableView:(__unused UITableView *)table titleForFooterInSection:(NSInteger)section {
     switch ((PanelSection)section) {
@@ -317,10 +363,18 @@ static NSString *const TolkaraURL = @"https://github.com/tolkara/tolkara";
             return [CompanionComputer() isEqualToString:@"Mac"]
                 ? @"To update, open Brighter Pocket Companion on your Mac and choose Install Pocket."
                 : @"To update, get the new Brighter Pocket Companion on your PC and choose Renew Pocket.";
+        case PanelGame:
+            return [self rowsIn:section].count && needsRestart()
+                ? @"An update is downloaded. Restart Pocket to install it; until then the game may not let you log in." : nil;
+        case PanelPocket:
+            return EndsSoon() ? [NSString stringWithFormat:@"To keep playing after that, connect to your %@ and choose Renew Pocket in Brighter Pocket Companion.", CompanionComputer()] : nil;
+        case PanelHelp:
+            return @"Something wrong? Share a bug report with us, on Discord for example. It has Pocket's logs, and leaves out your Steam name, password and sign-in.";
         case PanelDisplay: return @"Max is the screen's own rate; a lower cap saves battery. A lower resolution is smoother and saves battery, but looks softer. Rotate follows the way the device is held.";
         case PanelControls:
-            return [_settings cursor] ? @"Slide to move the cursor, tap to click, double-tap or tap with two fingers to right-click, and drag two fingers to scroll."
-                                      : @"Tap where you click. Pinch to zoom works in either mode.";
+            return [_settings cursor] ? @"Slide to move the cursor, tap to click, double-tap or tap with two fingers to right-click, and drag two fingers to scroll. "
+                                        @"Tap the game with three fingers to switch to Touch."
+                                      : @"Tap where you want to click. Tap the game with three fingers to switch to Cursor.";
         case PanelPrivacy:
             return [self rowsIn:section].count ? @"Counts such as app opens, sign-ins and game starts, sent to Umami without your Steam account, "
                                                  @"device name or game data. Turn off to send nothing." : nil;
@@ -334,44 +388,45 @@ static NSString *const TolkaraURL = @"https://github.com/tolkara/tolkara";
 // A version row (the game's build, Brighter Pocket's own): "Version", and the release as the site writes releases,
 // "17-Nov-2026 15:22 UTC (v0.104.3)".
 static UIListContentConfiguration *versionContent(NSString *version) {
-    UIListContentConfiguration *content = [UIListContentConfiguration valueCellConfiguration];
+    UIListContentConfiguration *content = PocketRowContent([UIListContentConfiguration valueCellConfiguration]);
     content.text = @"Version";
     content.secondaryText = version;
     return content;
 }
 
-// Steam's state, as a symbol in its colour and the words PocketSteamCurrentState gives.
-static UIListContentConfiguration *steamContent(void) {
+// Steam's state: the words PocketSteamCurrentState gives, and at the row's end a symbol in its colour.
+static UIListContentConfiguration *steamContent(UITableViewCell *cell) {
     NSString *text = nil;
     SteamState state = steamState(&text);
-    UIListContentConfiguration *content = [UIListContentConfiguration cellConfiguration];
+    UIListContentConfiguration *content = PocketRowContent([UIListContentConfiguration cellConfiguration]);
     content.text = text ?: @"Not signed in to Steam.";
     NSString *symbol = @"person.crop.circle.badge.xmark";
-    UIColor *color = UIColor.secondaryLabelColor;
+    UIColor *color = PocketDimText();
     switch (state) {
-        case SteamSignedIn: symbol = @"checkmark.circle.fill"; color = UIColor.systemGreenColor; break;
-        case SteamConnecting: symbol = @"arrow.triangle.2.circlepath"; color = UIColor.systemYellowColor; break;
-        case SteamWarning: symbol = @"exclamationmark.triangle.fill"; color = UIColor.systemOrangeColor; break;
-        case SteamUnreachable: symbol = @"wifi.exclamationmark"; color = UIColor.systemRedColor; break;
-        case SteamSignInNeeded: symbol = @"exclamationmark.circle.fill"; color = UIColor.systemRedColor; break;
+        case SteamSignedIn: symbol = @"checkmark.circle.fill"; color = PocketGood(); break;
+        case SteamConnecting: symbol = @"arrow.triangle.2.circlepath"; color = PocketWarn(); break;
+        case SteamWarning: symbol = @"exclamationmark.triangle.fill"; color = PocketWarn(); break;
+        case SteamUnreachable: symbol = @"wifi.exclamationmark"; color = PocketBad(); break;
+        case SteamSignInNeeded: symbol = @"exclamationmark.circle.fill"; color = PocketBad(); break;
         case SteamOff: break;
     }
-    content.image = [UIImage systemImageNamed:symbol];
-    content.imageProperties.tintColor = color;
+    UIImageView *mark = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:symbol]];
+    mark.tintColor = color;
+    cell.accessoryView = mark;
     return content;
 }
 - (void)steamStatusChanged {
     if (![self hasSteam] || !self.isViewLoaded) return;
     [self.tableView reloadSections:[NSIndexSet indexSetWithIndex:PanelSteam] withRowAnimation:UITableViewRowAnimationNone];
 }
-// Check Update, and beside it what a check or download is doing; a check the player asked for that found nothing new
+// Check for Updates, and beside it what a check or download is doing; a check the player asked for that found nothing new
 // says so for a few seconds (asked: when they tapped it); else when the last check answered.
 static const NSTimeInterval UpToDateShown = 4;
 - (UIListContentConfiguration *)checkContent:(BOOL)busy status:(NSString *)status checked:(NSDate *)checked asked:(NSDate *)asked
                                         cell:(UITableViewCell *)cell {
-    UIListContentConfiguration *content = [UIListContentConfiguration valueCellConfiguration];
-    content.text = @"Check Update";
-    content.textProperties.color = busy ? UIColor.secondaryLabelColor : self.view.tintColor;
+    UIListContentConfiguration *content = PocketRowContent([UIListContentConfiguration subtitleCellConfiguration]);
+    content.text = @"Check for Updates";
+    content.textProperties.color = busy ? PocketDimText() : PocketGold();
     BOOL answered = !busy && !status && asked && checked && [checked timeIntervalSinceDate:asked] >= -1 &&
                     -checked.timeIntervalSinceNow < UpToDateShown;
     if (answered) {
@@ -402,7 +457,17 @@ static const NSTimeInterval UpToDateShown = 4;
     UIButtonConfiguration *configuration = [UIButtonConfiguration plainButtonConfiguration];
     configuration.indicator = UIButtonConfigurationIndicatorPopup;
     configuration.contentInsets = NSDirectionalEdgeInsetsZero;
-    configuration.baseForegroundColor = UIColor.secondaryLabelColor;
+    configuration.baseForegroundColor = PocketDimText();
+    // Under larger text the choice stays at the usual size, so the row's name keeps its room.
+    UIContentSizeCategory size = self.traitCollection.preferredContentSizeCategory;
+    if (UIContentSizeCategoryCompareToCategory(size, UIContentSizeCategoryLarge) == NSOrderedDescending) size = UIContentSizeCategoryLarge;
+    UIFont *font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody compatibleWithTraitCollection:[UITraitCollection traitCollectionWithPreferredContentSizeCategory:size]];
+    configuration.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *attributes) {
+        NSMutableDictionary *sized = [attributes mutableCopy];
+        sized[NSFontAttributeName] = font;
+        return sized;
+    };
+    configuration.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithFont:font];
     UIButton *button = [UIButton buttonWithConfiguration:configuration primaryAction:nil];
     button.menu = [UIMenu menuWithChildren:actions];
     button.showsMenuAsPrimaryAction = YES;
@@ -413,6 +478,7 @@ static const NSTimeInterval UpToDateShown = 4;
 - (UISwitch *)toggle:(BOOL)on change:(void (^)(BOOL on))change {
     UISwitch *control = [UISwitch new];
     control.on = on;
+    control.onTintColor = PocketGold();
     [control addAction:[UIAction actionWithHandler:^(UIAction *action) { change(((UISwitch *)action.sender).on); }]
       forControlEvents:UIControlEventValueChanged];
     return control;
@@ -420,35 +486,30 @@ static const NSTimeInterval UpToDateShown = 4;
 // A row that opens a web page: its title in the tint colour, an arrow out of the app.
 - (void)link:(NSString *)title content:(UIListContentConfiguration *)content cell:(UITableViewCell *)cell {
     content.text = title;
-    content.textProperties.color = self.view.tintColor;
+    content.textProperties.color = PocketGold();
     UIImageView *arrow = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"arrow.up.right"]];
-    arrow.tintColor = UIColor.tertiaryLabelColor;
+    arrow.tintColor = PocketDimText();
     cell.accessoryView = arrow;
     cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     cell.accessibilityTraits = UIAccessibilityTraitLink;
 }
-// The app's icon from its asset catalog, as the home screen shows it.
-static UIImage *appIcon(void) { return [UIImage imageNamed:@"AppIcon"] ?: [UIImage imageNamed:@"AppIcon60x60"]; }
 
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"row" forIndexPath:path];
-    cell.insetsLayoutMarginsFromSafeArea = table.insetsLayoutMarginsFromSafeArea;   // edge to edge with the list
+    PocketStyleRow(cell, table);
     cell.accessoryView = nil;
     cell.accessoryType = UITableViewCellAccessoryNone;
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
     cell.accessibilityTraits = UIAccessibilityTraitNone;
-    UIListContentConfiguration *content = [UIListContentConfiguration cellConfiguration];
+    UIListContentConfiguration *content = PocketRowContent([UIListContentConfiguration cellConfiguration]);
     PocketSettings *settings = _settings;
     __weak PocketSettingsPanel *weakSelf = self;
     switch ([self rowAt:path]) {
         case RowAppUpdate: {
             NSString *headline = nil, *latest = appUpdate(&headline);
-            content = [UIListContentConfiguration subtitleCellConfiguration];
+            content = PocketRowContent([UIListContentConfiguration subtitleCellConfiguration]);
             content.text = [NSString stringWithFormat:@"Brighter Pocket %@ is available", latest];
             content.secondaryText = headline;
-            content.secondaryTextProperties.color = UIColor.secondaryLabelColor;
-            content.image = [UIImage systemImageNamed:@"arrow.down.circle.fill"];
-            content.imageProperties.tintColor = self.view.tintColor;
             cell.selectionStyle = UITableViewCellSelectionStyleDefault;
             cell.accessibilityTraits = UIAccessibilityTraitButton;
             cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
@@ -459,6 +520,12 @@ static UIImage *appIcon(void) { return [UIImage imageNamed:@"AppIcon"] ?: [UIIma
             content = versionContent(version ? version() : nil);
             break;
         }
+        case RowWorksUntil:
+            content = PocketRowContent([UIListContentConfiguration valueCellConfiguration]);
+            content.text = @"Works Until";
+            content.secondaryText = [NSDateFormatter localizedStringFromDate:SignatureExpiry() dateStyle:NSDateFormatterLongStyle timeStyle:NSDateFormatterNoStyle];
+            if (EndsSoon()) content.secondaryTextProperties.color = PocketWarn();
+            break;
         case RowCheckUpdates: {
             BOOL (*checking)(void) = (BOOL (*)(void))dlsym(RTLD_DEFAULT, "PocketAppUpdatesChecking");
             NSDate *(*checked)(void) = (NSDate *(*)(void))dlsym(RTLD_DEFAULT, "PocketAppUpdatesLastChecked");
@@ -467,10 +534,10 @@ static UIImage *appIcon(void) { return [UIImage imageNamed:@"AppIcon"] ?: [UIIma
                                    asked:appUpdate(NULL) ? nil : _appAsked cell:cell];
             break;
         }
-        case RowSteamStatus: content = steamContent(); break;
+        case RowSteamStatus: content = steamContent(cell); break;
         case RowSignIn: {
             content.text = @"Sign In to Steam";
-            content.textProperties.color = self.view.tintColor;
+            content.textProperties.color = PocketGold();
             cell.selectionStyle = UITableViewCellSelectionStyleDefault;
             cell.accessibilityTraits = UIAccessibilityTraitButton;
             break;
@@ -478,13 +545,13 @@ static UIImage *appIcon(void) { return [UIImage imageNamed:@"AppIcon"] ?: [UIIma
         case RowPlayHere:
             content.text = @"Play Here";
             content.secondaryText = @"Closes the game on the other device.";
-            content.textProperties.color = self.view.tintColor;
+            content.textProperties.color = PocketGold();
             cell.selectionStyle = UITableViewCellSelectionStyleDefault;
             cell.accessibilityTraits = UIAccessibilityTraitButton;
             break;
         case RowSignOut:
             content.text = @"Sign Out of Steam";
-            content.textProperties.color = UIColor.systemRedColor;
+            content.textProperties.color = PocketBad();
             cell.selectionStyle = UITableViewCellSelectionStyleDefault;
             cell.accessibilityTraits = UIAccessibilityTraitButton;
             break;
@@ -493,6 +560,12 @@ static UIImage *appIcon(void) { return [UIImage imageNamed:@"AppIcon"] ?: [UIIma
             content = versionContent(version ? version() : nil);
             break;
         }
+        case RowGameRestart:
+            content.text = @"Restart to Update";
+            content.textProperties.color = PocketGold();
+            cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+            cell.accessibilityTraits = UIAccessibilityTraitButton;
+            break;
         case RowGameCheck: {
             BOOL (*checking)(void) = (BOOL (*)(void))dlsym(RTLD_DEFAULT, "PocketBuildsChecking");
             NSDate *(*checked)(void) = (NSDate *(*)(void))dlsym(RTLD_DEFAULT, "PocketBuildsLastChecked");
@@ -550,7 +623,7 @@ static UIImage *appIcon(void) { return [UIImage imageNamed:@"AppIcon"] ?: [UIIma
             break;
         }
         case RowSafeArea: {
-            content.text = @"Keep Clear of Notch and Corners";
+            content.text = @"Keep Clear of Notch and Corners";   // (the buttons go beside the game then, where they fit: stripFor)
             cell.accessoryView = [self toggle:boolSetting(SafeAreaKey, NO) change:^(BOOL on) { [settings setSafeArea:on]; }];
             break;
         }
@@ -567,20 +640,20 @@ static UIImage *appIcon(void) { return [UIImage imageNamed:@"AppIcon"] ?: [UIIma
         }
         case RowCursorSpeed: {
             // (its value said beside it, in steps of 0.1 with a tick each: a setting found again exactly; Joe, 2026-11-19)
-            content = [UIListContentConfiguration valueCellConfiguration];
+            content = PocketRowContent([UIListContentConfiguration valueCellConfiguration]);
             content.text = @"Cursor Speed";
             float (^step)(float) = ^float(float v) { return roundf(v * 10) / 10; };
             NSString *(^said)(float) = ^NSString *(float v) { return [NSString stringWithFormat:@"%.1f×", v]; };
             content.secondaryText = said(step((float)AKTouchTrackpadSpeed()));
-            content.secondaryTextProperties.font = [UIFont monospacedDigitSystemFontOfSize:UIFont.labelFontSize weight:UIFontWeightRegular];
+            content.secondaryTextProperties.font = [UIFontMetrics.defaultMetrics scaledFontForFont:[UIFont monospacedDigitSystemFontOfSize:UIFont.labelFontSize weight:UIFontWeightRegular]];
             // (as wide as the row leaves beside its name and value: 240 points on an iPad's sheet, less on a phone's)
             CGFloat wide = MAX(150, MIN(240, table.bounds.size.width - 250));
             UISlider *speed = [[UISlider alloc] initWithFrame:CGRectMake(0, 0, wide, 34)];
             speed.minimumValue = 0.5;
             speed.maximumValue = 3;
             speed.value = step((float)AKTouchTrackpadSpeed());
-            speed.minimumValueImage = [UIImage systemImageNamed:@"tortoise"];
-            speed.maximumValueImage = [UIImage systemImageNamed:@"hare"];
+            speed.minimumValueImage = [[UIImage systemImageNamed:@"tortoise"] imageWithTintColor:PocketDimText() renderingMode:UIImageRenderingModeAlwaysOriginal];
+            speed.maximumValueImage = [[UIImage systemImageNamed:@"hare"] imageWithTintColor:PocketDimText() renderingMode:UIImageRenderingModeAlwaysOriginal];
             speed.accessibilityLabel = @"Cursor Speed";
             UISelectionFeedbackGenerator *tick = [UISelectionFeedbackGenerator new];
             __weak UITableViewCell *weakCell = cell;
@@ -623,28 +696,13 @@ static UIImage *appIcon(void) { return [UIImage imageNamed:@"AppIcon"] ?: [UIIma
             cell.accessoryView = [self toggle:usageCountsOn() change:^(BOOL on) { setUsageCounts(on); }];
             break;
         }
-        case RowAboutApp: {
-            content = [UIListContentConfiguration subtitleCellConfiguration];
-            content.text = @"Brighter Pocket";
-            NSMutableArray<NSString *> *lines = [NSMutableArray array];
-            NSString *version = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
-            if ([version isKindOfClass:NSString.class]) [lines addObject:[@"Version " stringByAppendingString:version]];
-            // Until when Apple's signature lets it open: renewed from the Mac (Brighter Pocket Companion).
-            NSDate *expiry = SignatureExpiry();
-            if (expiry) {
-                NSString *date = [NSDateFormatter localizedStringFromDate:expiry dateStyle:NSDateFormatterLongStyle timeStyle:NSDateFormatterNoStyle];
-                [lines addObject:expiry.timeIntervalSinceNow < 2 * 86400
-                    ? [NSString stringWithFormat:@"Stops opening on %@: renew it from your %@", date, CompanionComputer()]
-                    : [NSString stringWithFormat:@"Works until %@", date]];
-            }
-            content.secondaryText = lines.count ? [lines componentsJoinedByString:@"\n"] : nil;
-            content.secondaryTextProperties.color = UIColor.secondaryLabelColor;
-            content.image = appIcon();
-            content.imageProperties.maximumSize = CGSizeMake(44, 44);
-            content.imageProperties.reservedLayoutSize = CGSizeMake(44, 44);
-            content.imageProperties.cornerRadius = 10;
+        case RowShareReport:
+            content.text = @"Share Bug Report";
+            content.textProperties.color = PocketGold();
+            cell.selectionStyle = UITableViewCellSelectionStyleDefault;
+            cell.accessibilityTraits = UIAccessibilityTraitButton;
             break;
-        }
+        case RowDiscord: [self link:@"Get Help on Discord" content:content cell:cell]; break;
         case RowAboutSource: [self link:@"Brighter Pocket on GitHub" content:content cell:cell]; break;
         case RowAboutAtlas: [self link:@"Brighter Atlas" content:content cell:cell]; break;
         case RowAboutTolkara: [self link:@"Tolkara on GitHub" content:content cell:cell]; break;
@@ -654,13 +712,18 @@ static UIImage *appIcon(void) { return [UIImage imageNamed:@"AppIcon"] ?: [UIIma
 }
 - (BOOL)tableView:(__unused UITableView *)table shouldHighlightRowAtIndexPath:(NSIndexPath *)path {
     PanelRow row = [self rowAt:path];
-    return row == RowAppUpdate || row == RowCheckUpdates || row == RowGameCheck || row == RowPlayHere || row == RowSignIn || row == RowSignOut || row == RowAboutSource || row == RowAboutAtlas || row == RowAboutTolkara;
+    return row == RowAppUpdate || row == RowCheckUpdates || row == RowGameCheck || row == RowGameRestart || row == RowPlayHere || row == RowSignIn || row == RowSignOut || row == RowShareReport || row == RowDiscord || row == RowAboutSource || row == RowAboutAtlas || row == RowAboutTolkara;
 }
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)path {
     [table deselectRowAtIndexPath:path animated:YES];
     PanelRow row = [self rowAt:path];
     if (row == RowSignIn) [_settings signInToSteam];
+    if (row == RowGameRestart) restartToUpdate();
     if (row == RowPlayHere) [_settings playHere];
+    if (row == RowShareReport) {
+        void (*share)(UIViewController *, UIView *) = (void (*)(UIViewController *, UIView *))dlsym(RTLD_DEFAULT, "PocketShareReport");
+        if (share) share(self, [table cellForRowAtIndexPath:path]);
+    }
     if (row == RowCheckUpdates) {
         void (*now)(void) = (void (*)(void))dlsym(RTLD_DEFAULT, "PocketAppUpdatesCheckNow");
         _appAsked = [NSDate date];
@@ -672,7 +735,7 @@ static UIImage *appIcon(void) { return [UIImage imageNamed:@"AppIcon"] ?: [UIIma
         _gameAsked = [NSDate date];
         if (now) now();
     }
-    NSString *link = row == RowAppUpdate ? WhatsNewURL : row == RowAboutSource ? SourceURL : row == RowAboutAtlas ? AtlasURL : row == RowAboutTolkara ? TolkaraURL : nil;
+    NSString *link = row == RowAppUpdate ? WhatsNewURL : row == RowDiscord ? DiscordURL : row == RowAboutSource ? SourceURL : row == RowAboutAtlas ? AtlasURL : row == RowAboutTolkara ? TolkaraURL : nil;
     if (link) [UIApplication.sharedApplication openURL:[NSURL URLWithString:link] options:@{} completionHandler:nil];
 }
 // Sign Out of Steam, once the player says so: the kept sign-in goes, and the next sign-in can
@@ -688,6 +751,7 @@ static UIImage *appIcon(void) { return [UIImage imageNamed:@"AppIcon"] ?: [UIIma
         steamSignOut();
         [weakSelf.tableView reloadData];
     }]];
+    PocketStyleAlert(ask);
     [self presentViewController:ask animated:YES completion:nil];
 }
 // A screen over this one, with a titled way back: iOS 26 drew the icon-only back button out of
@@ -707,6 +771,8 @@ static UIImage *appIcon(void) { return [UIImage imageNamed:@"AppIcon"] ?: [UIIma
     __weak UIView *_root;
     __weak UIWindowScene *_observedScene;
     UIButton *_button, *_handle;
+    PocketReach *_reach;
+    ButtonStrip _strip;   // where they were placed
     NSArray<NSLayoutConstraint *> *_insideSafeArea, *_wholeScreen, *_buttonPlace, *_aroundPlace;
     CADisplayLink *_displayLink;
     UIView *_overlay;
@@ -758,6 +824,9 @@ static char settingsKey;
     _handle.translatesAutoresizingMaskIntoConstraints = NO;
     [_handle addTarget:self action:@selector(toggleButtons) forControlEvents:UIControlEventTouchUpInside];
     [root addSubview:_handle];
+    _reach = [PocketReach new];
+    _reach.translatesAutoresizingMaskIntoConstraints = NO;
+    [root addSubview:_reach];
     [self placeButton];
 
     _overlay = [UIView new];
@@ -779,6 +848,16 @@ static char settingsKey;
         [_overlayText.topAnchor constraintEqualToAnchor:_overlay.topAnchor constant:3],
         [_overlayText.bottomAnchor constraintEqualToAnchor:_overlay.bottomAnchor constant:-3],
     ]];
+    controller.view.window.tintColor = PocketGold();   // (alerts over the game)
+    UITapGestureRecognizer *three = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(threeFingersTapped)];
+    three.numberOfTouchesRequired = 3;
+    three.allowedTouchTypes = @[@(UITouchTypeDirect)];
+    three.cancelsTouchesInView = NO;   // (it only watches: the game's touches come as they always did)
+    three.delaysTouchesEnded = NO;
+    [host addGestureRecognizer:three];
+    // (iOS's own three-finger tap, for undoing typed text, not over the game)
+    for (Class responder in @[host.class, AKTouchControls.class])
+        class_addMethod(responder, @selector(editingInteractionConfiguration), (IMP)noEditingInteraction, "q@:");
     [self applyOverlay];
     [self applyFrameRate];
     [self makeSteamStatus];
@@ -856,6 +935,7 @@ static char settingsKey;
     [self steamStatusChanged];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(steamStatusChanged) name:SteamStatusNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(appUpdateChanged) name:AppUpdateNotification object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(steamStatusChanged) name:BuildsNotification object:nil];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(noticeArrived:) name:NoticeNotification object:nil];
 }
 - (void)noticeArrived:(NSNotification *)notification {
@@ -867,8 +947,8 @@ static char settingsKey;
     NSString *text = nil;
     SteamState state = steamState(&text);
     BOOL problem = state == SteamUnreachable || state == SteamSignInNeeded;
-    BOOL steam = problem || state == SteamConnecting || state == SteamWarning, update = appUpdate(NULL) != nil;
-    _badge.hidden = !(steam || update) || _button.hidden;   // (a Steam problem first; else a new Brighter Pocket, blue)
+    BOOL steam = problem || state == SteamConnecting || state == SteamWarning, update = appUpdate(NULL) != nil || needsRestart();
+    _badge.hidden = !(steam || update) || _button.hidden;   // (a Steam problem first; else a new Brighter Pocket or a game update that waits, blue)
     _badge.backgroundColor = problem ? UIColor.systemRedColor : steam ? UIColor.systemYellowColor : UIColor.systemBlueColor;
     [_panel steamStatusChanged];
     // A notice when it goes wrong, or right again after going wrong; not for every check. Another device playing
@@ -885,11 +965,13 @@ static char settingsKey;
     if (_panel.isViewLoaded) [_panel.tableView reloadData];
 }
 
-- (void)showNotice:(NSString *)text {
+- (void)showNotice:(NSString *)text { [self showNotice:text for:5]; }
+- (void)showNotice:(NSString *)text for:(NSTimeInterval)seconds {
     _notice.text = text;
+    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, text);
     [UIView animateWithDuration:0.25 animations:^{ self->_noticePill.alpha = 1; }];
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(hideNotice) object:nil];
-    [self performSelector:@selector(hideNotice) withObject:nil afterDelay:5];
+    [self performSelector:@selector(hideNotice) withObject:nil afterDelay:seconds];
 }
 - (void)hideNotice { [UIView animateWithDuration:0.4 animations:^{ self->_noticePill.alpha = 0; }]; }
 
@@ -946,9 +1028,28 @@ static CGFloat cornerInset(UIScreen *screen) {
     [NSLayoutConstraint deactivateConstraints:_wholeScreen];
     _insideSafeArea = [self insideConstraints];
     [NSLayoutConstraint activateConstraints:inside ? _insideSafeArea : _wholeScreen];
-    if (_handle) [self placeButton];
     [_root setNeedsLayout];
     [_root layoutIfNeeded];
+    if (!_handle) return;
+    [self placeButton];   // (after the layout: where the border is decides where they fit)
+    [_root layoutIfNeeded];
+    [self settleButtons];
+}
+
+// iOS can say where the camera is a moment after the turn itself: the buttons go where they belong then.
+- (void)settleButtons {
+    if (!boolSetting(SafeAreaKey, NO)) return;
+    __weak PocketSettings *weakSelf = self;
+    for (NSNumber *after in @[@0.4, @1.2]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(after.doubleValue * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            PocketSettings *settings = weakSelf;
+            if (!settings) return;
+            ButtonStrip now = [settings strip], placed = settings->_strip;
+            if (now.found == placed.found && now.left == placed.left && fabs(now.center - placed.center) < 0.5 && fabs(now.skip - placed.skip) < 0.5) return;
+            [settings placeButton];
+            [settings->_root layoutIfNeeded];
+        });
+    }
 }
 
 // The scene's geometry (a turn, or the game moving to the other screen of an iPhone Duo, with
@@ -980,6 +1081,70 @@ static CGFloat cornerInset(UIScreen *screen) {
 // whole height, and the buttons stopped where the border would end. Inside the safe-area border,
 // at its edge. At the bottom they keep above the keyboard; at the top, below the safe area's top
 // (a notch, a Dynamic Island) and clear of the rounded corner.
+//
+// With the border on, the strip it leaves beside the game takes them when they fit (stripFor), in a column
+// whatever the direction chosen, so that nothing covers the game: on the side of the chosen corner, or else on the
+// other one (the iPhone Duo's outer screen has a strip on its camera's side only).
+static const CGFloat StripWidth = 44;   // the buttons' own
+
+// What the camera covers of a strip rect of the root view, top to bottom; CGRectNull for nothing. iOS says from 27.1
+// on, exactly on some screens; on others, and before, the strip as a whole is the camera's side, and the camera is
+// in its middle: a Dynamic Island in a wide one, the older and longer notch in a narrow one.
+- (CGRect)cameraIn:(CGRect)strip left:(BOOL)left {
+    UIView *root = _root;
+    BOOL camera = NO;
+    CGRect covered = CGRectNull;
+    // (called by name: a build with an older SDK has it too)
+    Class kinds = NSClassFromString(@"UIViewReservedRegionKind");
+    SEL regions = NSSelectorFromString(@"reservedRegionsOfKind:"), occlusion = NSSelectorFromString(@"occlusionRegionKind");
+    if ([kinds respondsToSelector:occlusion] && [root respondsToSelector:regions]) {
+        id kind = ((id (*)(id, SEL))objc_msgSend)(kinds, occlusion);
+        for (id region in ((NSArray *(*)(id, SEL, id))objc_msgSend)(root, regions, kind)) {
+            CGRect part = CGRectIntersection([[region valueForKey:@"frame"] CGRectValue], strip);
+            if (CGRectIsNull(part) || CGRectIsEmpty(part)) continue;
+            if (part.size.height > strip.size.height * 0.9) camera = YES;
+            else covered = CGRectUnion(covered, part);
+        }
+    } else {
+        // (home button side: the camera is opposite. LandscapeRight has it on the left.)
+        UIInterfaceOrientation orientation = root.window.windowScene.interfaceOrientation;
+        camera = isPhone() && (left ? orientation == UIInterfaceOrientationLandscapeRight : orientation == UIInterfaceOrientationLandscapeLeft);
+    }
+    if (!camera) return covered;
+    CGFloat half = strip.size.width >= 55 ? 70 : 112;
+    return CGRectUnion(covered, CGRectMake(strip.origin.x, CGRectGetMidY(strip) - half, strip.size.width, 2 * half));
+}
+
+// The strip a column of length fits in, from the chosen corner's end; found NO when none does.
+- (ButtonStrip)stripFor:(CGFloat)length corner:(ButtonsCorner)corner {
+    ButtonStrip strip = {0};
+    UIView *root = _root, *host = _host;
+    if (!boolSetting(SafeAreaKey, NO) || CGRectIsEmpty(root.bounds)) return strip;
+    CGRect whole = root.bounds, game = host.frame;
+    UIEdgeInsets safe = root.safeAreaInsets;
+    // The column's ends: clear of the rounded corners, and at the bottom of the home indicator, as placeButton has them.
+    CGFloat first = MAX(cornerInset(root.window.windowScene.screen ?: UIScreen.mainScreen), safe.top + 8);
+    CGFloat last = whole.size.height - safe.bottom - 8;
+    for (int side = 0; side < 2; side++) {
+        BOOL left = cornerIsLeft(corner) != (side == 1);
+        CGFloat width = left ? CGRectGetMinX(game) : CGRectGetMaxX(whole) - CGRectGetMaxX(game);
+        if (width < StripWidth) continue;
+        CGRect camera = [self cameraIn:CGRectMake(left ? 0 : CGRectGetMaxX(game), 0, width, whole.size.height) left:left];
+        CGFloat above = CGRectIsNull(camera) ? last : MIN(last, CGRectGetMinY(camera) - 8);   // the free part above the camera ends here
+        CGFloat below = CGRectIsNull(camera) ? first : MAX(first, CGRectGetMaxY(camera) + 8);   // and the one below it starts here
+        BOOL top = cornerIsTop(corner);
+        // The chosen end first, then past the camera.
+        if (top ? above - first >= length : last - below >= length) strip = (ButtonStrip){YES, left, width / 2, 0};
+        else if (top && last - below >= length) strip = (ButtonStrip){YES, left, width / 2, below - first};
+        else if (!top && above - first >= length) strip = (ButtonStrip){YES, left, width / 2, last - above};
+        if (strip.found) return strip;
+    }
+    return strip;
+}
+// For all of them, folded away too: the handle stays on the side they come back to.
+- (ButtonStrip)strip {
+    return [self stripFor:(_host.pocketTouchControls ? 96 + 8 : 0) + 44 + 8 + 24 corner:cornerSetting()];
+}
 - (CGFloat)edgeInset {
     if (boolSetting(SafeAreaKey, NO)) return 12;
     return MAX(8, cornerInset(_root.window.windowScene.screen ?: UIScreen.mainScreen));
@@ -1001,7 +1166,9 @@ static CGFloat cornerInset(UIScreen *screen) {
     if (hidden && [controls isKindOfClass:AKTouchControls.class]) [(AKTouchControls *)controls dismissKeyboard];
 
     ButtonsCorner corner = cornerSetting();
-    BOOL left = cornerIsLeft(corner), top = cornerIsTop(corner), vertical = boolSetting(ButtonsVerticalKey, NO);
+    ButtonStrip strip = _strip = [self strip];
+    BOOL left = strip.found ? strip.left : cornerIsLeft(corner), top = cornerIsTop(corner);
+    BOOL vertical = strip.found || boolSetting(ButtonsVerticalKey, NO);
     if ([controls isKindOfClass:AKTouchControls.class]) {
         AKTouchControls *touch = (AKTouchControls *)controls;
         touch.vertical = vertical;
@@ -1024,11 +1191,23 @@ static CGFloat cornerInset(UIScreen *screen) {
     if (controls) [place addObjectsFromArray:@[[controls.widthAnchor constraintEqualToConstant:vertical ? 44 : 96],
                                                [controls.heightAnchor constraintEqualToConstant:vertical ? 96 : 44]]];
     // Against the corner's side (left or right) and its end (top or bottom).
+    UIView *root = _root;
     void (^side)(UIView *) = ^(UIView *view) {
+        if (strip.found) {
+            [place addObject:strip.left ? [view.centerXAnchor constraintEqualToAnchor:root.leftAnchor constant:strip.center]
+                                        : [view.centerXAnchor constraintEqualToAnchor:root.rightAnchor constant:-strip.center]];
+            return;
+        }
         [place addObject:left ? [view.leftAnchor constraintEqualToAnchor:host.leftAnchor constant:edge]
                               : [view.rightAnchor constraintEqualToAnchor:host.rightAnchor constant:-edge]];
     };
     void (^end)(UIView *) = ^(UIView *view) {
+        if (strip.found) {
+            CGFloat inset = cornerInset(root.window.windowScene.screen ?: UIScreen.mainScreen);
+            [place addObject:top ? [view.topAnchor constraintEqualToAnchor:root.topAnchor constant:MAX(inset, root.safeAreaInsets.top + 8) + strip.skip]
+                                 : [view.bottomAnchor constraintEqualToAnchor:root.keyboardLayoutGuide.topAnchor constant:-8 - strip.skip]];
+            return;
+        }
         if (!top) { [place addObject:[view.bottomAnchor constraintEqualToAnchor:host.keyboardLayoutGuide.topAnchor constant:-8]]; return; }
         NSLayoutConstraint *up = [view.topAnchor constraintEqualToAnchor:host.topAnchor];
         up.priority = UILayoutPriorityDefaultLow;
@@ -1048,7 +1227,14 @@ static CGFloat cornerInset(UIScreen *screen) {
                                   : [view.rightAnchor constraintEqualToAnchor:previous.leftAnchor constant:-8]];
         }
     };
-    if (controls) next(controls, nil);
+    if (controls) {
+        next(controls, nil);
+        _reach.target = controls;
+        [place addObjectsFromArray:@[[_reach.leftAnchor constraintEqualToAnchor:controls.leftAnchor],
+                                     [_reach.rightAnchor constraintEqualToAnchor:controls.rightAnchor],
+                                     [_reach.topAnchor constraintEqualToAnchor:controls.topAnchor],
+                                     [_reach.bottomAnchor constraintEqualToAnchor:controls.bottomAnchor]]];
+    }
     next(_button, controls);
     next(_handle, hidden ? nil : _button);
     _buttonPlace = place;
@@ -1190,6 +1376,17 @@ static CGFloat cornerInset(UIScreen *screen) {
     [_host pocketInputChanged];
     AKLog(@"settings: input %@", cursor ? @"cursor" : @"touch");
 }
+// Three fingers tapped the game: the other input, without a trip to the settings. (With three fingers down neither input
+// clicks: touch takes them for a pinch, and patch 0025 keeps the touch trackpad's middle click to its button's menu.)
+- (void)threeFingersTapped {
+    // (after the fingers' last events, which belong to the input they began in)
+    dispatch_async(dispatch_get_main_queue(), ^{
+        BOOL cursor = ![self cursor];
+        [self setCursor:cursor];
+        [[UIImpactFeedbackGenerator new] impactOccurred];
+        [self showNotice:cursor ? @"Cursor: slide to move it, tap to click" : @"Touch: tap where you want to click" for:2.5];
+    });
+}
 - (void)setCursorSpeed:(double)speed { [NSUserDefaults.standardUserDefaults setDouble:speed forKey:AKTouchSpeedDefaultsKey]; }
 - (void)setPinch:(BOOL)on {
     [NSUserDefaults.standardUserDefaults setBool:on forKey:AKTouchPinchDefaultsKey];
@@ -1223,6 +1420,7 @@ static CGFloat cornerInset(UIScreen *screen) {
     _panel = [[PocketSettingsPanel alloc] initWithSettings:self];
     UINavigationController *sheet = [[PocketSheetNavigation alloc] initWithRootViewController:_panel];
     sheet.modalPresentationStyle = UIModalPresentationFormSheet;
+    sheet.view.tintColor = PocketGold();
     sheet.presentationController.delegate = self;
     sheet.view.accessibilityIdentifier = @"pocket.settings.panel";
     [controller presentViewController:sheet animated:YES completion:nil];

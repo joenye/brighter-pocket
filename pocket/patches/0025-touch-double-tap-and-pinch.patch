@@ -14,6 +14,8 @@ asked for the right click the touch trackpad gives only with two fingers, and fo
 - Without the trackpad, with pinch scrolling on (AKTouchPinchDefaultsKey, on unless stored
   off), the view takes several touches: a press waits 80 ms for a second finger, and two
   fingers pinch as above and never click. A quick tap still clicks at once on release.
+- Three fingers tapped do nothing here: Brighter Pocket switches between the two inputs with them.
+  The middle click stays in the menu of the trackpad's button.
 - The trackpad's speed (AKTouchSpeedDefaultsKey, 0.5 to 3, 1 unless stored) scales the cursor's
   travel against the finger's.
 - AKHostView answers pocketInputChanged (the settings changed the input) and the touch
@@ -240,7 +242,7 @@ The game is not changed: these are the mouse and wheel events a Mac sends. Upstr
          _trackpadButton = [self buttonWithSymbol:@"hand.draw" label:@"Enable touch trackpad" action:@selector(toggleTrackpad)];
          _trackpadButton.accessibilityIdentifier = @"tolkara.trackpad";
 -        _trackpadButton.accessibilityHint = @"One finger moves; tap to click. Two fingers scroll or tap for right click. Three fingers tap for middle click. Hold then slide to drag. Long-press this button for mouse buttons.";
-+        _trackpadButton.accessibilityHint = @"One finger moves; tap to click, double-tap for right click. Two fingers scroll, pinch or tap for right click. Three fingers tap for middle click. Hold then slide to drag. Long-press this button for mouse buttons.";
++        _trackpadButton.accessibilityHint = @"One finger moves; tap to click, double-tap for right click. Two fingers scroll, pinch or tap for right click. Three fingers tap to switch it off. Hold then slide to drag. Long-press this button for mouse buttons.";
          __weak AKTouchControls *weakSelf = self;
          NSMutableArray<UIAction *> *actions = [NSMutableArray new];
          NSArray<NSString *> *buttons = @[@"Left click", @"Right click", @"Middle click"];
@@ -368,7 +370,7 @@ The game is not changed: these are the mouse and wheel events a Mac sends. Upstr
 +            } else {
 +                flushTap(pad, emit, context);
 +                pending = false;
-+                click(emit, context, pad->peak == 3 ? 2 : 1);
++                if (pad->peak == 2) click(emit, context, 1);
 +            }
          }
          memset(pad, 0, sizeof *pad);

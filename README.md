@@ -243,10 +243,12 @@ Then open Pocket and sign in to Steam, as above. To renew, run step 4 again.
   it there. Not Now keeps you signed in; Play Here is also in Pocket's settings.
 - **Pocket stops opening:** renew it (see above).
 - **The game doesn't start:** close Pocket in the app switcher and open it again. If it still
-  fails, tap **Details and Logs** on the loading screen.
-- **Anything else:** ask in the [Brighter Atlas Discord](https://discord.gg/XQeGGaBexH) or
-  [open an issue](https://github.com/joenye/brighter-pocket/issues), with your phone, iOS version
-  and what you saw. Never post your Steam password.
+  fails, the screen says what to do and has **Share Bug Report**.
+- **Anything else:** in Pocket's settings, under **Help**, tap **Share Bug Report** and send the file
+  in the [Brighter Atlas Discord](https://discord.gg/XQeGGaBexH) or
+  [an issue](https://github.com/joenye/brighter-pocket/issues), with what you saw. It has Pocket's
+  logs, your iOS version and your settings, and leaves out your Steam name, password and sign-in. In
+  the companion for Windows, a problem has **Copy Bug Report**. Never post your Steam password.
 
 ## Removing it
 

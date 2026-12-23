@@ -49,7 +49,7 @@ Upstream note: Brighter Pocket's own.
      self.status.text=@"Waiting for the game from your Mac…";
      __block unsigned long long lastSize=0;
      __block NSUInteger steady=0;
-@@ -385,6 +389,34 @@
+@@ -385,6 +389,42 @@
          [strongSelf startDefaultApp];
      }];
  }
@@ -76,8 +76,16 @@ Upstream note: Brighter Pocket's own.
 +            [strongSelf startDefaultApp];
 +            return;
 +        }
-+        strongSelf.status.text=@"Brighter Shores isn't here yet. Close Pocket in the app switcher and open it again to sign in to Steam and download it.";
-+        [strongSelf showStartStopped];
++        // Put off: offered again here, with no need to close the app.
++        UIApplication.sharedApplication.idleTimerDisabled=NO;
++        strongSelf.status.text=@"Brighter Shores isn't here yet.";
++        UIAlertController *ask=[UIAlertController alertControllerWithTitle:@"Brighter Shores Isn't Here Yet"
++            message:@"Sign in to Steam and Pocket downloads it. What came so far is kept." preferredStyle:UIAlertControllerStyleAlert];
++        [ask addAction:[UIAlertAction actionWithTitle:@"Continue" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
++            (void)action;
++            [weakSelf downloadGame];
++        }]];
++        [strongSelf.window.rootViewController presentViewController:ask animated:YES completion:nil];
 +    };
 +    if (!PocketSteamPrepareLaunch(@"brighter-shores",self.window.rootViewController,self.status,settled)) settled();
 +}

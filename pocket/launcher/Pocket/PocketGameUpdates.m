@@ -3,6 +3,8 @@
 #import "PocketGameUpdates.h"
 #import "PocketAnalytics.h"
 #import "PocketInstalledGame.h"
+#import "PocketReports.h"
+#import "PocketTheme.h"
 #import "PocketSignInViewController.h"
 #import "PocketSteamLaunch.h"
 
@@ -14,7 +16,11 @@ NSString *const PocketSteamBranchKey = @"PocketSteamBranch";
 NSString *const PocketSteamBranchesKey = @"PocketSteamBranches";
 
 static const NSTimeInterval WatchInterval = 10 * 60;
-static const NSTimeInterval LaunchCheckBudget = 6;   // before the game starts: Steam answers by then, or the check goes on behind the game
+// Before the game starts: Steam answers by then, or the check goes on behind the game. (It answers in a second or
+// two; a build the game's servers turn away costs the player a restart, so a slow answer is worth the wait.)
+static const NSTimeInterval LaunchCheckBudget = 12;
+static const NSTimeInterval BackCheckAge = 2 * 60;      // back in the app: a check older than this is made again
+static const NSTimeInterval RestartAskedAgain = 5 * 60;   // back in the app: "Restart to Update" again, this long after Not Now
 
 typedef NS_ENUM(NSInteger, BuildsState) {
     BuildsUnchecked,     // not asked yet this run (no session yet)
@@ -56,12 +62,14 @@ static NSString *FailureText(NSError *error) {
 @property(nullable) NSDate *checked;
 @property int64_t done, total;
 @property BOOL gameRunning;
+@property(nullable) NSDate *restartAsked;   // main thread: when "Restart to Update" was last on screen
 @property(atomic) BOOL cancel;
 @end
 
 @implementation PocketBuilds {
     dispatch_queue_t _queue;
     dispatch_source_t _watch;
+    __weak UIAlertController *_restart;
 }
 
 + (PocketBuilds *)shared {
@@ -111,7 +119,7 @@ static NSString *FailureText(NSError *error) {
         case BuildsAvailable: return @"Update available";
         case BuildsDownloading:
             return self.total ? [NSString stringWithFormat:@"Downloading… %.0f of %.0f MB", self.done / 1e6, self.total / 1e6] : @"Downloading…";
-        case BuildsReady: return @"Reopen Pocket to install";
+        case BuildsReady: return @"Restart Pocket to install";
         case BuildsFailed: return @"Couldn't finish";
     }
     return @"";
@@ -192,8 +200,46 @@ static NSString *FailureText(NSError *error) {
     return staged;
 }
 
+// An update is downloaded while the game runs. The build that runs stays in memory until the app closes, and the
+// game's servers turn an older one away (seen 2026-12-23: the server hangs up before Steam is asked), which looks
+// like a sign-in that fails. So it is said where it cannot be missed, with the way to do it; Not Now leaves it to a
+// dot on the gear, the settings' Restart to Update, and the next time the app comes to the front. Main thread.
+- (void)offerRestart {
+    if (self.state != BuildsReady || !self.gameRunning || _restart) return;
+    UIViewController *top = PocketTopController();
+    if (!top || UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;   // (then as it comes back)
+    self.restartAsked = NSDate.date;
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Restart to Update"
+        message:[NSString stringWithFormat:@"Brighter Shores has an update: %@. It's downloaded and ready.\n\nTap Close Pocket, then open Pocket again. "
+                                           @"It installs in a few seconds. Until then the game may not let you log in.", self.latestLabel]
+        preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Not Now" style:UIAlertActionStyleCancel handler:nil]];
+    void (^quit)(UIAlertAction *) = ^(__unused UIAlertAction *action) {
+        NSLog(@"[update] closing for the update, as the player chose");
+        PocketReportsClosing();
+        PocketSteamCloseSession();
+        // The game quits as its own Quit does; should it not, the app closes all the same.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ _exit(0); });
+        id application = [NSClassFromString(@"NSApplication") valueForKey:@"sharedApplication"];
+        if ([application respondsToSelector:@selector(terminate:)]) [application performSelector:@selector(terminate:) withObject:nil afterDelay:0];
+        else exit(0);
+    };
+    UIAlertAction *close = [UIAlertAction actionWithTitle:@"Close Pocket" style:UIAlertActionStyleDefault handler:quit];
+    [alert addAction:close];
+    alert.preferredAction = close;
+    PocketStyleAlert(alert);
+    _restart = alert;
+    NSLog(@"[update] asking the player to restart for %@", self.latestLabel);
+    [top presentViewController:alert animated:YES completion:nil];
+#if TARGET_OS_SIMULATOR
+    // (its window takes no taps: tools/run_simulator.py --env POCKET_RESTART=close)
+    if ([NSProcessInfo.processInfo.environment[@"POCKET_RESTART"] isEqualToString:@"close"])
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ quit(nil); });
+#endif
+}
+
 // Queue, while the game runs (or once the launch has gone on without it): check, and fetch a
-// newer build in the background; the notice says what came of it.
+// newer build in the background; the notice says what came of it, and a finished one asks for the restart.
 - (void)checkAndStage:(PocketSteamClient *)client announce:(BOOL)announce {
     PocketDepot *depot = nil;
     PocketDepotRelease *release = [self checkWith:client depot:&depot];
@@ -208,11 +254,11 @@ static NSString *FailureText(NSError *error) {
         [self notice:[NSString stringWithFormat:@"Update available: %@. Downloading it now.", self.latestLabel]];
         NSError *error = nil;
         if (![self stage:release depot:depot error:&error]) {
-            [self notice:@"The update couldn't download. Try Check Update in Settings."];
+            [self notice:@"The update couldn't download yet. Pocket tries again by itself."];
             return;
         }
     }
-    [self notice:[NSString stringWithFormat:@"Update ready: %@. Close Brighter Pocket and open it again to install it.", self.latestLabel]];
+    [self onMain:^{ [self offerRestart]; }];
 }
 
 - (void)checkNow {
@@ -220,15 +266,30 @@ static NSString *FailureText(NSError *error) {
     dispatch_async(_queue, ^{
         PocketSteamClient *client = PocketSteamOnlineSession();
         if (client) { [self checkAndStage:client announce:NO]; return; }
+        // Signed out, or only out of reach: not the same thing to a player who is signed in.
+        PocketSteamState state = PocketSteamCurrentState(NULL);
+        BOOL signedOut = state == PocketSteamStateOff || state == PocketSteamStateSignInNeeded;
         [self onMain:^{
             self.state = BuildsFailed;
-            self.message = @"Sign in to Steam to check for updates.";
+            self.message = signedOut ? @"Sign in to Steam to check for updates" : @"Can't reach Steam right now. Trying again soon";
             [self changed];
         }];
     });
 }
+// Main thread, back in the app, or signed in again: what is old is asked again, and an update that waits is said again.
+- (void)lookAgain {
+    if (self.state == BuildsChecking || self.state == BuildsDownloading) return;
+    if (self.state == BuildsReady) {
+        if (!self.restartAsked || -self.restartAsked.timeIntervalSinceNow > RestartAskedAgain) [self offerRestart];
+        return;
+    }
+    if (self.state == BuildsUpToDate && self.checked && -self.checked.timeIntervalSinceNow < BackCheckAge) return;
+    [self checkNow];
+}
 - (void)watch {
     if (_watch) return;
+    [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationDidBecomeActiveNotification object:nil queue:NSOperationQueue.mainQueue
+                                                usingBlock:^(__unused NSNotification *note) { [PocketBuilds.shared lookAgain]; }];
     _watch = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
     dispatch_source_set_timer(_watch, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(WatchInterval * NSEC_PER_SEC)),
                               (uint64_t)(WatchInterval * NSEC_PER_SEC), 60 * NSEC_PER_SEC);
@@ -255,7 +316,7 @@ static NSString *FailureText(NSError *error) {
     [self watch];
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
         if (self.state == BuildsUpToDate) [self notice:[NSString stringWithFormat:@"Brighter Shores is up to date: %@.", self.latestLabel]];
-        else if (self.state == BuildsReady) [self notice:[NSString stringWithFormat:@"Update ready: %@. Close Brighter Pocket and open it again to install it.", self.latestLabel]];
+        else if (self.state == BuildsReady) [self offerRestart];
         else if (self.state == BuildsDownloading) [self notice:[NSString stringWithFormat:@"Update available: %@. Downloading it now.", self.latestLabel]];
     });
 }
@@ -308,7 +369,7 @@ static NSString *FailureText(NSError *error) {
         // A build put in place that failed to start: offer the one before.
         if ([installed updateFailedToStart]) {
             [self onMain:^{
-                [self ask:@"Update Didn’t Start"
+                [self ask:@"Update Didn't Start"
                   message:@"The latest version of Brighter Shores didn't start last time. Go back to the version you had before, or try it again."
                    detail:installed.label action:@"Go Back" handler:^{
                     [self.screen setBusy:YES];
@@ -364,7 +425,7 @@ static NSString *FailureText(NSError *error) {
     }
     BOOL first = !builds.installed.installed;
     if (!release && first) {
-        [self offerAgain:@"Couldn’t Download Brighter Shores" message:@"Steam didn't answer. Check that this device is online, then try again." detail:nil];
+        [self offerAgain:@"Couldn't Download Brighter Shores" message:@"Steam didn't answer. Check that this device is online, then try again." detail:nil];
         return;
     }
     if (!release || state == BuildsUpToDate) {
@@ -374,7 +435,14 @@ static NSString *FailureText(NSError *error) {
     }
     NSLog(@"[update] fetching build %llu (manifest %llu) on %@", release.buildID, release.manifestID, release.branch);
     NSError *error = nil;
+    // (asleep, iOS would stop the download and close the connection to Steam)
+    __block BOOL idled = NO;
+    dispatch_sync(dispatch_get_main_queue(), ^{
+        idled = UIApplication.sharedApplication.idleTimerDisabled;
+        UIApplication.sharedApplication.idleTimerDisabled = YES;
+    });
     BOOL ok = [builds stage:release depot:depot error:&error] && [builds.installed putStagedInPlace:&error];
+    [self onMain:^{ UIApplication.sharedApplication.idleTimerDisabled = idled; }];
     PocketAnalyticsEvent(@"app-game-update", @{@"result": ok ? @"ok" : @"failed"});
     if (ok) {
         NSLog(@"[update] build %llu is in place", release.buildID);
@@ -386,7 +454,7 @@ static NSString *FailureText(NSError *error) {
     }
     NSLog(@"[update] build %llu not fetched: %@ %ld %@", release.buildID, error.domain, (long)error.code, error.localizedDescription);
     NSString *message = FailureText(error), *detail = builds.latestLabel;
-    [self offerAgain:first ? @"Couldn’t Download Brighter Shores" : @"Couldn’t Update" message:message detail:detail];
+    [self offerAgain:first ? @"Couldn't Download Brighter Shores" : @"Couldn't Update" message:message detail:detail];
 }
 
 // Background: what went wrong, with another try, or the game as it is (none yet: the launcher says so).
@@ -409,6 +477,7 @@ static NSString *FailureText(NSError *error) {
 @end
 
 BOOL PocketGameOnDevice(void) { return PocketBuilds.shared.installed.installed; }
+NSString *PocketGameBuildOnDevice(void) { return PocketBuilds.shared.installed.label ?: @"unknown"; }
 
 void PocketGameUpdateBeforeLaunch(PocketSteamClient *client, PocketSteamClient *(^online)(void), UIViewController *presenter, dispatch_block_t done) {
     static PocketGameUpdate *running;
@@ -427,7 +496,7 @@ void PocketGameUpdateBeforeLaunch(PocketSteamClient *client, PocketSteamClient *
 void PocketBuildsSessionReady(void) {
     PocketBuilds *builds = PocketBuilds.shared;
     [builds watch];
-    [builds checkNow];
+    [builds lookAgain];
 }
 
 // --- the Builds screen ----------------------------------------------------------------------------------
@@ -443,17 +512,14 @@ typedef NS_ENUM(NSInteger, BuildsSection) { SectionDevice, SectionSteam, Section
 }
 - (void)viewDidLoad {
     [super viewDidLoad];
+    PocketStyleList(self);
     [self.tableView registerClass:UITableViewCell.class forCellReuseIdentifier:@"row"];
     [NSNotificationCenter.defaultCenter addObserver:self.tableView selector:@selector(reloadData) name:PocketBuildsDidChangeNotification object:nil];
 }
 - (void)dealloc { [NSNotificationCenter.defaultCenter removeObserver:self.tableView]; }
-// As the sign-in's lists: edge to edge when a camera takes one side only.
 - (void)viewSafeAreaInsetsDidChange {
     [super viewSafeAreaInsetsDidChange];
-    UIEdgeInsets safe = self.view.window.safeAreaInsets;
-    BOOL oneSide = (safe.left > 0) != (safe.right > 0);
-    self.tableView.insetsLayoutMarginsFromSafeArea = !oneSide;
-    self.tableView.insetsContentViewsToSafeArea = !oneSide;
+    PocketFitList(self);
 }
 
 - (NSArray<NSString *> *)branches { return [NSUserDefaults.standardUserDefaults stringArrayForKey:PocketSteamBranchesKey]; }
@@ -486,13 +552,13 @@ typedef NS_ENUM(NSInteger, BuildsSection) { SectionDevice, SectionSteam, Section
     }
     if (section == SectionActions)
         return @"Brighter Pocket checks each time it opens and every 10 minutes while you play. An update downloads in the background "
-               @"and installs the next time Brighter Pocket opens; the build before stays until the new one has started.";
+               @"and installs when Brighter Pocket restarts; the build before stays until the new one has started.";
     return nil;
 }
 
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
     UITableViewCell *cell = [table dequeueReusableCellWithIdentifier:@"row" forIndexPath:path];
-    cell.insetsLayoutMarginsFromSafeArea = table.insetsLayoutMarginsFromSafeArea;   // edge to edge with the list
+    PocketStyleRow(cell, table);
     cell.accessoryView = nil;
     cell.selectionStyle = UITableViewCellSelectionStyleNone;
     cell.accessibilityTraits = UIAccessibilityTraitNone;
@@ -622,8 +688,14 @@ __attribute__((visibility("default"), used)) NSString *PocketBuildsVersion(void)
 // What a check or download is doing, or what it left to do (nil: up to date, or not checked yet).
 __attribute__((visibility("default"), used)) NSString *PocketBuildsStatus(void) {
     PocketBuilds *builds = PocketBuilds.shared;
+    if (builds.state == BuildsFailed && builds.message.length && builds.message.length < 60) return builds.message;   // why, where it fits the row
     return builds.state == BuildsUpToDate || builds.state == BuildsUnchecked ? nil : builds.stateText;
 }
+// An update waits for the app to be restarted, and the question that does it.
+__attribute__((visibility("default"), used)) BOOL PocketBuildsNeedsRestart(void) {
+    return PocketBuilds.shared.state == BuildsReady && PocketBuilds.shared.gameRunning;
+}
+__attribute__((visibility("default"), used)) void PocketBuildsRestart(void) { [PocketBuilds.shared offerRestart]; }
 __attribute__((visibility("default"), used)) NSDate *PocketBuildsLastChecked(void) { return PocketBuilds.shared.checked; }
 __attribute__((visibility("default"), used)) BOOL PocketBuildsChecking(void) {
     BuildsState state = PocketBuilds.shared.state;

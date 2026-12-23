@@ -81,7 +81,17 @@ static uint32_t reference_crc(const uint8_t *data, size_t size) {
     return crc ^ 0xffffffffu;
 }
 
+// A kept login is given up only for Steam's word about the login itself: anything else is tried again.
+static void check_logon_answers(void) {
+    static const int refused[] = {5, 15, 26, 27}, wait[] = {84, 87}, again[] = {2, 3, 6, 10, 16, 20, 34, 48, 55, 79, 0, 999};
+    CHECK(pocket_steam_logon_answer(1) == POCKET_STEAM_LOGON_OK);
+    for (size_t i = 0; i < sizeof refused / sizeof *refused; i++) CHECK(pocket_steam_logon_answer(refused[i]) == POCKET_STEAM_LOGON_REFUSED);
+    for (size_t i = 0; i < sizeof wait / sizeof *wait; i++) CHECK(pocket_steam_logon_answer(wait[i]) == POCKET_STEAM_LOGON_WAIT);
+    for (size_t i = 0; i < sizeof again / sizeof *again; i++) CHECK(pocket_steam_logon_answer(again[i]) == POCKET_STEAM_LOGON_AGAIN);
+}
+
 int main(void) {
+    check_logon_answers();
     CHECK(reference_crc((const uint8_t *)"123456789", 9) == 0xcbf43926u);
     PocketSteamSession *s = pocket_steam_create(capture, NULL, fixed_random, no_gunzip);
     CHECK(pocket_steam_status(s, NULL) == POCKET_STEAM_DISCONNECTED);
@@ -120,12 +130,25 @@ int main(void) {
     CHECK(text_is(logon.body, logon.body_size, 50, "joe"));
     CHECK(text_is(logon.body, logon.body_size, 108, "refresh.token"));
     CHECK(text_is(logon.body, logon.body_size, 96, "Brighter Pocket"));
+    const uint64_t random_id = number(logon.body, logon.body_size, 2);
 
     // A refused logon says why; an accepted one gives the account and its session.
     pocket_proto_uint(&body, 1, 5);   // InvalidPassword
     CHECK(deliver(s, 751, &header, &body) == 0);
     CHECK(pocket_steam_status(s, &result) == POCKET_STEAM_REFUSED && result == 5 && !pocket_steam_steam_id(s));
+    // The login ID: a random one, or the one set, the same at each logon, in both places Steam reads it.
+    size_t before = sent_count;
     pocket_steam_logon(s, "joe", "refresh.token", "Brighter Pocket");
+    CHECK(number(frame_at(before).body, frame_at(before).body_size, 2) != random_id);
+    pocket_steam_set_login_id(s, 0x5a17c0de);
+    for (int i = 0; i < 2; i++) {
+        before = sent_count;
+        pocket_steam_logon(s, "joe", "refresh.token", "Brighter Pocket");
+        Frame again = frame_at(before);
+        PocketField address;
+        CHECK(number(again.body, again.body_size, 2) == 0x5a17c0de);
+        CHECK(pocket_proto_find(again.body, again.body_size, 11, &address) && number(address.data, address.size, 1) == 0x5a17c0de);
+    }
     pocket_proto_fixed64(&header, 1, 76561197960287930ull);
     pocket_proto_uint(&header, 2, 1234);
     pocket_proto_uint(&body, 1, 1);

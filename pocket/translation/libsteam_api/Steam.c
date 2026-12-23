@@ -9,7 +9,7 @@
 // and web API tickets built and registered with Steam as the Steam client makes them.
 // Without a session (the player chose to play offline) it answers as Steam does when
 // running but offline: initialisation succeeds, nobody is logged on, and a request
-// for a ticket fails with "no connection". It opens no connection itself.
+// for a ticket fails with "no connection", once the app has had its say. It opens no connection itself.
 //
 // The client imports eight flat functions and asks for four interfaces
 // (docs/client-analysis.md). Each interface is a C++ object: a pointer to a table
@@ -182,9 +182,10 @@ static uint32_t User_GetAuthTicketForWebApi(void *self, const char *identity) {
     pthread_mutex_lock(&lock);
     uint32_t handle = next_ticket++;
     pthread_mutex_unlock(&lock);
-    const PocketSteamBridge *b = session();
-    LOG("GetAuthTicketForWebApi(%s) -> %u%s\n", identity ? identity : "", handle,
-        b ? "" : "; offline, the ticket will fail");
+    // Asked of the app even while nobody is signed in: the player is logging in to the game now, and the app then
+    // offers the Steam sign-in (or signs in again, if Steam was out of reach) instead of leaving it to fail.
+    const PocketSteamBridge *b = atomic_load(&bridge);
+    LOG("GetAuthTicketForWebApi(%s) -> %u%s\n", identity ? identity : "", handle, session() ? "" : "; not signed in");
     if (b) {
         b->web_ticket(identity ? identity : "", ticket_done, (void *)(uintptr_t)handle);
     } else {

@@ -19,6 +19,9 @@ typedef NS_ENUM(NSInteger, PocketSteamError) {
 };
 
 @interface PocketSteamClient : NSObject
+// Set before logging on: the same one for each of a device's sessions, so that Steam ends the one before
+// (pocket_steam_set_login_id). 0: a random one.
+@property(nonatomic) uint32_t loginID;
 @property(nonatomic, readonly) uint64_t steamID;          // 0 until logged on
 // The account, kept after Steam ends the session (another device took over); 0 until logged on.
 @property(nonatomic, readonly) uint64_t accountID;

@@ -22,6 +22,14 @@ Set up from Windows
 - Brighter Pocket Companion is now on Windows too, in beta: install and renew Brighter Pocket from a PC, with no Mac or Xcode.
 - Set up from a PC, Brighter Pocket downloads the game from Steam on your phone, so it doesn't need to be on the computer.
 - A game download or update that gets cut short now goes on where it stopped, and trying again reconnects to Steam first.
+- Signing in to Steam while the game runs now works at once, with no restart, even while a game update downloads.
+- Pocket stays signed in when Steam or your connection drops for a moment, and no longer mistakes itself for another device.
+- When a game update needs a restart, Pocket says so once it has downloaded, and Settings has Restart to Update.
+- Tap the game with three fingers to switch between touch and the cursor.
+- Share Bug Report, in Settings and wherever something goes wrong, gives you one file to send us, without your Steam details.
+- Pocket's screens are dark again, simpler, and say what to do in plain words.
+- The game keeps running while another app plays sound, and its own sound comes back after a call.
+- With Keep Clear of Notch and Corners on, the buttons move into the black space beside the game where they fit.
 
 ## [0.9.7] - 2026-12-07
 

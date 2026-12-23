@@ -21,7 +21,8 @@ typedef struct {
     uint32_t version;
     // 1 with the signed-in account's Steam ID and persona name, or 0 if none is signed in.
     int (*account)(uint64_t *steam_id, char *name, size_t name_size);
-    // A web API ticket for the running game and the service named by identity.
+    // A web API ticket for the running game and the service named by identity. Asked while nobody is signed in too:
+    // the player is logging in to the game, and the app offers the sign-in.
     void (*web_ticket)(const char *identity, PocketSteamTicketDone done, void *context);
     // The game is done with the ticket with this CRC.
     void (*cancel_ticket)(uint32_t crc);

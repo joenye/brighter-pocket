@@ -39,10 +39,11 @@ were part of Tolkara.
 |`translation/libSystem.B/`|new adapter|the folder-walk guard (`ContainerPaths.c`): the sandbox refuses the folders above the app's, which the client opens on its way to its save folder|
 |`translation/AppKit/PocketCompat.m`|added to Tolkara's AppKit adapter|NSPasteboard, NSWorkspace, named cursors, `imageRepWithData:`, `CAMetalLayer displaySyncEnabled`|
 |`translation/AppKit/PocketSettings.m` + patches 0010 to 0013|added to Tolkara's AppKit adapter + patches|the in-game settings: a button beside the on-screen controls, frame rate, performance overlay, orientation, safe-area border, input, the Steam session's state (below)|
-|patch 0025 (`translation/AppKit/TouchTrackpad.c`, `TouchControls.m`, `AppKit.m`)|patch|touch input: double-tap to right-click and a speed for the touch cursor, pinch to zoom in either input|
-|patch 0026 (Info.plists)|patch|the game keeps running in the background while its sound plays, so switching apps keeps its sessions|
+|patch 0025 (`translation/AppKit/TouchTrackpad.c`, `TouchControls.m`, `AppKit.m`)|patch|touch input: double-tap to right-click and a speed for the touch cursor, pinch to zoom in either input, and no middle click from three fingers, which switch between touch and cursor (below)|
+|patches 0026 (Info.plists), 0050 (`translation/AudioToolbox/Output.m`, `translation/CoreAudio/Hardware.m`)|patches|the game keeps running in the background while its sound plays, so switching apps keeps its sessions; its sound mixes with other apps' and starts again after a call|
 |`translation/Metal/BackgroundMetal.m` + patch 0047|added to Tolkara's Metal adapter + patch|stops background GPU commits iOS refuses (`MTLCommandBufferErrorNotPermitted`), preserves and replays background blit uploads on foreground, and delivers `windowDidChangeOcclusionState:`|
-|`launcher/Pocket/PocketLoadingView.m`, `PocketSignInViewController.m` + patch 0027|layer files + patch|the layer's own screens, in iOS's own style: the loading screen with the game's name, its step in plain words and a progress bar from the runtime log's lines (the launcher's technical status under Details), the Steam sign-in as a form sheet (account and password, a Steam Guard code or an approval pushed over it, a problem with its way on), and the in-game settings as a sheet like the Settings app's|
+|`launcher/Pocket/PocketLoadingView.m`, `PocketSignInViewController.m` + patch 0027|layer files + patch|the layer's own screens, iOS's own controls in the project's dark colours: the loading screen with the game's name, its step in plain words and a progress bar from the runtime log's lines, the Steam sign-in as a form sheet (account and password, a Steam Guard code or an approval pushed over it, a problem with its way on), and the in-game settings as a sheet like the Settings app's|
+|`launcher/Pocket/PocketTheme.h`, `PocketReports.m`, `PocketReportText.m` + patch 0049|layer files + patch|one look for every screen, dark always, the launcher's technical views in development runs only; and the bug report a player can share (below)|
 |`translation/Metal/LegacyMetal.h` + patch 0003|helper + patch|the client's 536 shader libraries are AIR 1.8, which the on-device rewrap refused|
 |patch 0004 (`tools/translate_metallib.py`)|patch|the Mac fallback for a refused shader library could not read AIR 1.x libraries either|
 |patch 0001 (`tools/classify.py`)|patch|lets an adapter stand in for a library the application carries|
@@ -80,7 +81,7 @@ sequenceDiagram
     S-->>L: logon response, account info, game connect tokens
     L->>S: ownership ticket for app 2791440; games played
     S-->>L: ownership ticket
-    L->>S: the branch's build (PICS), within 6 s
+    L->>S: the branch's build (PICS), within 12 s
     L->>L: an update in place, then start the game
     G->>L: PocketSteamBridgeGet (dlsym): account, then GetAuthTicketForWebApi(identity)
     L->>S: CMsgClientAuthList (session part, CRC, "str:identity")
@@ -99,9 +100,17 @@ game runs reaches it at once.
 The game starts as soon as it can. With a kept login the sign-in takes a second or two; with
 none, the game starts offline and the sign-in is offered over its main menu, a few seconds
 after its window comes up (`PocketSteamGameReady`, from the in-game settings; Not Now leaves it
-to the settings). A kept login Steam no longer accepts does the same, saying why. Steam out of
-reach with a kept login starts the game offline too, and the keepalive below signs in with the
-login as soon as Steam answers.
+to the settings). A kept login Steam no longer accepts does the same, saying why; a refusal is
+believed only when Steam repeats it, and only when it is about the login itself
+(`pocket_steam_logon_answer`): anything else is tried again and the login stays. Steam out of
+reach with a kept login starts the game too, with the account it was kept with, and the keepalive
+below signs in as soon as Steam answers.
+
+A sign-in never needs a restart. The game asks for its ticket at each login to its servers, signed
+in at its start or not, and the adapter asks the app each time. So a sign-in over the running game
+lends its session at once (an update it finds downloads behind it), a login while nobody is signed
+in opens the sign-in, and one while Steam is out of reach is waited for (up to 40 s), then says so
+and that Pocket needs no restart.
 
 A connection can die quietly: iOS closes an app's sockets while it is suspended, and a network
 change strands them, with nothing said. A ticket made on such a connection never reaches Steam,
@@ -111,8 +120,12 @@ and the game's servers refuse it, every time the player tries. So the app checks
   5 s, or the connection is made again with the kept login;
 - a ticket counts only once Steam acknowledges it (`CMsgClientAuthListAck`), within 10 s; if
   not, the connection is made again and a second ticket made on it;
-- a connection manager that does not answer is skipped for the next of the five the directory
-  lists first;
+- a connection manager that does not answer, or turned the last logon away, is skipped for the
+  next of the five the directory lists first;
+- each device signs in with a login ID of its own, the same each time (made from
+  `identifierForVendor`). Steam keeps a session whose connection was lost for about a minute, and
+  with another login ID it calls that one another device that plays; with the same one it ends it
+  at once;
 - Steam lets one of the account's sessions play. Its playing-session state
   (`CMsgClientPlayingSessionState`, sent at logon and on each change) says whether another one
   does. A session that tells Steam it plays while another does is ended by Steam
@@ -139,7 +152,7 @@ comes back after six hours, it reads the appcast the companion reads (GitHub's l
 and when that names a newer version the in-game settings show an Update section (Brighter
 Pocket Companion, then Install Pocket) and a blue dot on the gear, and a popup says it once a
 version at the main menu. The settings' Brighter Pocket section, under the game's builds, shows
-the version and Check Update, which checks at once. The request carries nothing of the player.
+the version and Check for Updates, which checks at once. The request carries nothing of the player.
 
 The app keeps the game at Steam's build itself, as the Steam client would, with no Mac
 (`launcher/Pocket/PocketDepot.m` for Steam's content system, `PocketInstalledGame.m` for the
@@ -162,13 +175,18 @@ files, `PocketGameUpdates.m` for the service and its screens):
    not started by its second try is offered back ("Go Back"), and is not fetched again until
    Steam has another.
 
-When: each time the app opens, signed in, before the game starts. Steam answering within 6 s,
+When: each time the app opens, signed in, before the game starts. Steam answering within 12 s,
 a newer build downloads there and then, its progress on the loading screen, and goes in place;
 slower, the game starts as it is and the check goes on behind it. While the game runs, Steam is
-asked again every ten minutes, and at once after a sign-in; a newer build then downloads in the
-background and goes in place the next time the app opens. A notice over the game says which:
-up to date, downloading, or ready. The settings' Brighter Shores section shows the build on the
-device with its state (and the download's progress), and Check Update with when Steam last
+asked again every ten minutes, as the app comes back to the front, and at once after a sign-in; a
+newer build then downloads in the background and goes in place the next time the app opens. This is
+the one thing that needs a restart: the game's servers hang up on a build older than theirs, so it
+cannot log in until then. The app asks for it as soon as the build is ready (Restart to Update:
+Close Pocket ends the Steam session and the app, Not Now leaves it), again when the player comes
+back to the app, and the settings' Brighter Shores section shows Restart to Update, with a blue dot
+on the gear, until it is done. A notice over the game says the rest:
+up to date, or downloading. The settings' Brighter Shores section shows the build on the
+device with its state (and the download's progress), and Check for Updates with when Steam last
 answered, as the Brighter Pocket section below it shows the app's own.
 
 Builds read as brighter-atlas shows them: when Steam published the build, in UTC, and the
@@ -200,6 +218,21 @@ ephemeral session (no cookies, a 10 s timeout); a failure is dropped. Off when t
 turns off Anonymous Usage Counts (`PocketAnonymousUsageCounts`, on by default), in the iOS
 Simulator, with `POCKET_NO_ANALYTICS=1` in the environment, or under a test runner.
 
+## Bug reports
+
+`launcher/Pocket/PocketReports.m` lets a player send what went wrong without knowing what a log is:
+one text file, handed to iOS's share sheet (Copy, Save to Files, an app). The versions, the device
+and the settings come first, then the app's and the game's logs of this session and of the one
+before, which `Library/Application Support/Reports/` keeps: the start of the game used to wipe them.
+Nothing is sent by itself. `PocketReportText.m` takes out the Steam account, its ID, tokens, emails
+and the container's paths (`tests/reports_test.m`).
+
+It is offered in the settings' Help, where the game cannot start, and where the Steam sign-in stops.
+When the last session ended while the app was in front (a crash, or iOS ending it), the loading screen says
+so at the next opening, with Play and Share Bug Report. Failures say what to do in plain words
+(`PocketPlainFailure`); the technical line is in the report. Development runs keep the launcher's own
+Details instead, and their output goes to the console.
+
 ## The folder walk
 
 Tolkara resolves each of the client's libSystem imports through `aklibSystem.B.dylib`, which
@@ -213,26 +246,27 @@ emulated"). Any other `opendir` is the system's. The client's network calls are 
 ## In-game settings
 
 A gear button sits beside Tolkara's on-screen keyboard and trackpad buttons (at their place
-when they are off; bottom right unless the player chooses another corner) and opens a sheet in iOS's own style, an inset grouped list as the
-Settings app shows. Each choice is kept in the app's `NSUserDefaults`
+when they are off; bottom right unless the player chooses another corner) and opens a sheet, an inset grouped list as the
+Settings app shows in the project's colours (`PocketTheme.h`). Each choice is kept in the app's `NSUserDefaults`
 and takes effect at once, while the game runs:
 
 |setting|key|default|how|
 |---|---|---|---|
 |Steam|(the session)|-|who is signed in, or what is wrong and what happens next; Sign in to Steam (again). A dot on the gear (yellow: reconnecting or a warning, red: unreachable or a sign-in needed) and a short notice at the top show changes while the sheet is closed|
-|Brighter Shores, Brighter Pocket|`PocketSteamBranch`|`public`|each its version as the site writes releases ("17-Nov-2026 15:22 UTC (v0.104.3)") and Check Update, with when the last check answered ("You are already up to date" for a moment after one asked for)|
+|Brighter Shores, Brighter Pocket|`PocketSteamBranch`|`public`|each its version as the site writes releases ("17-Nov-2026 15:22 UTC (v0.104.3)") and Check for Updates, with when the last check answered ("You are already up to date" for a moment after one asked for). Brighter Pocket's also has Works Until, the day its signature ends|
 |Performance overlay|`PocketPerformanceOverlay`|off|top left of the game: presented frames a second and the frame time, from the drawables' presentation times; the target (the cap, or the screen's maximum), the rate the game's own presents ask for, the longest gap, the GPU time of a frame and the longest wait for a drawable (what holds the rate back: the GPU, or the display)|
 |Frame rate|`PocketFrameRate`|0, Max|Max is the screen's own rate (`maximumFramesPerSecond`, 120 with ProMotion); below it, the steady rates down to 30 (120: 80, 60, 40, 30; 60: 30). A cap lengthens the minimum duration of the game's `presentDrawable:afterMinimumDuration:`; a present that asks for more keeps its own. A display link asks Core Animation for the target rate: without it a ProMotion screen stayed at 60 Hz (13 ms waits for a drawable against 0.7 ms of GPU)|
 |Resolution|`PocketResolution`|1 (the screen's)|the game drawn at the screen's resolution or 80, 60 or 50 percent of it, each shown in pixels (patch 0046): it is told a window and a screen that much smaller and its picture is stretched to fill the screen, touches scaled to match; smoother and lighter on the battery, softer. Its interface stays the same share of the screen: it sizes it to its window|
 |Orientation|`PocketOrientation`|`device` (Rotate)|landscape, portrait, or as the device is held (the launcher's own screens always turn with it, patch 0012). The game's window takes the view's size (`window content size -> WxH` in the log)|
-|Keep clear of notch and corners|`PocketSafeArea`|off|the game's view inside the safe area and clear of the screen's rounded corners (inset by r(1 - 1/sqrt 2) from each edge, r the screen's corner radius), black around it; again when the game moves to the other screen of the iPhone Duo|
-|Input|`AKTouchTrackpadEnabled` (Tolkara's)|touch|touch: a finger is the mouse where it touches. Cursor: Tolkara's touch trackpad, slide to move the cursor, tap to click, double-tap or two-finger tap to right-click, two fingers to scroll, hold to drag (patch 0025)|
+|Keep clear of notch and corners|`PocketSafeArea`|off|the game's view inside the safe area and clear of the screen's rounded corners (inset by r(1 - 1/sqrt 2) from each edge, r the screen's corner radius), black around it; again when the game moves to the other screen of the iPhone Duo. The on-screen buttons move into the black beside the game where they fit (44 points wide, clear of the camera), in a column, on the chosen corner's side or else the other|
+|Input|`AKTouchTrackpadEnabled` (Tolkara's)|touch|touch: a finger is the mouse where it touches. Cursor: Tolkara's touch trackpad, slide to move the cursor, tap to click, double-tap or two-finger tap to right-click, two fingers to scroll, hold to drag (patch 0025). A tap on the game with three fingers switches between the two, with a note at the top; iOS's own three-finger editing gestures are off over the game|
 |Cursor speed|`AKTouchTrackpadSpeed`|1|0.5 to 3 times the finger's travel; shown with Cursor input|
 |Pinch to zoom|`AKTouchPinchScrolls`|on|two fingers pinching send scroll-wheel lines, the game's zoom, in either input; without the trackpad a press waits 80 ms for a second finger, so a pinch never clicks|
 |On-screen buttons|`PocketButtonsHidden`|shown on iPhone, hidden on iPad|a small handle beside them folds the gear and Tolkara's keyboard and trackpad buttons away, and brings them back|
 |Button position|`PocketButtonsCorner`|`bottomRight`|the corner the on-screen buttons sit in: `bottomRight`, `bottomLeft`, `topRight` or `topLeft`. The keyboard's button is at the corner, the handle furthest from it, its chevron pointing into the corner to fold them away. At the bottom they keep above the keyboard; at the top, below the safe area's top and clear of the rounded corner. With them at the top, the Steam notice shows at the bottom; at the top left, the performance overlay moves to the top right|
 |Button layout|`PocketButtonsVertical`|off (Horizontal)|a row, or a column (Vertical); patch 0032 lets Tolkara's two buttons stack and swap ends|
 |Anonymous usage counts|`PocketAnonymousUsageCounts`|on|the app's counts to Umami (above, "Usage counts"); off sends nothing. The switch reads and sets it through the launcher's `PocketAnalyticsEnabled` and `PocketAnalyticsSetEnabled`, found with dlsym|
+|Help|-|-|Share Bug Report (below, "Bug reports") and the Discord's link|
 
 The cursor takes the shape the game asks for: the named cursors it sets (a pointing hand over
 what it can click, an I-beam over text) are drawn from SF Symbols (`PocketCompat.m`), for the
@@ -290,7 +324,7 @@ that; the client never makes its own code writable, so all three apply:
 ## In the background
 
 The audio adapters hold an `AVAudioSession` in the playback category while the game's sound
-runs; with `UIBackgroundModes` `audio` (patch 0026) iOS keeps the app running while it plays,
+runs, mixing with other apps' (patch 0050); with `UIBackgroundModes` `audio` (patch 0026) iOS keeps the app running while it plays,
 so switching to another app (a browser, the Steam Mobile app for a Steam Guard code) leaves the
 game and its connections as they were. iOS still forbids GPU execution in the background: any
 `MTLCommandBuffer` committed there fails with `MTLCommandBufferErrorNotPermitted`, while its
@@ -302,3 +336,10 @@ background `commit` while preserving every blit (direct CPU copies for Shared bu
 snapshotted replay before the first foreground commit for Private textures and buffers, plus
 transition-boundary refusal recovery), and fire completion and presented handlers so the game's
 frame semaphores never deadlock.
+
+What still ends it: a session that did not mix was interrupted by any other app's sound, and nothing
+started the game's again, so iOS suspended the app and its connections closed. Now only a call, an
+alarm or the like interrupts, and the sound starts again when it is over or the player comes back;
+iOS may suspend the app until then. iOS can also end an app in the background for its memory. The
+game's servers sign an idle player out by their own rules, on a Mac as here: the layer never makes up
+input to get round that.

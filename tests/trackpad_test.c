@@ -102,6 +102,17 @@ int main(void) {
     touch(&pad, 0, 0, 0, 0, 10.10);
     assert(count == 2 && clicks(1) == 1 && !pad.tapPending);
 
+    // A three-finger tap: nothing for the game (the settings switch the input with it), however the fingers land and lift.
+    reset(&pad);
+    touch(&pad, 1, 100, 100, 0, 10.50);
+    touch(&pad, 2, 150, 100, 50, 10.52);
+    touch(&pad, 3, 200, 100, 70, 10.54);
+    touch(&pad, 2, 150, 100, 50, 10.60);
+    touch(&pad, 0, 0, 0, 0, 10.62);
+    assert(count == 0 && !pad.tapPending);
+    AKTrackpadFlush(&pad, 11.00, emit, NULL);
+    assert(count == 0);
+
     // A held finger: a left press, a drag, the release.
     reset(&pad);
     touch(&pad, 1, 100, 100, 0, 11.00);

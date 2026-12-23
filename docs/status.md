@@ -51,6 +51,7 @@ Seen on the iPhone Duo:
 |**The game draws in the iOS Simulator**: Brighter Shores' title screen, signed in to Steam, with shader libraries translated for the simulator (patches 0007, 0008), through Metal's validation layer (without it the simulator's Metal fails the first frame)|`tools/run_simulator.py`, screenshot (iPad Pro 13-inch)|
 |**The in-game settings, in the game**: the gear beside the on-screen controls and its sheet; the performance overlay (frames a second, frame time, target, worst frame); the frame-rate cap (30 fps capped reads 30 fps and 33.4 ms, 60 reads 60 and 16.7 ms); portrait; the safe-area border on and off; hiding the on-screen controls; each kept across launches|Brighter Shores in the iPhone Duo simulator (`tools/run_simulator.py`, `--settings-demo` and preset settings), screenshots|
 |**The layer's screens in iOS's own style** (patch 0027): the loading screen's bar following the runtime log while the game starts, and the count it reached kept for the next start; the Steam sign-in form sheet; the in-game settings sheet|`tools/run_simulator.py` (`--no-steam`; `--offline --launcher-arg=--open-settings`) on the iPhone Duo simulator, screenshots|
+|**The dark screens, bug reports and three fingers** (patches 0049, 0050, 0025; 1.0.0): the loading screen, a failed start, the question after a crash, the share sheet and its file (both sessions' logs, no account, path or token in it), the settings and the Steam sign-in, both ways up and with larger text; three fingers switching touch and cursor with no click reaching the game; the sound starting again after an interruption|by hand, with made-up touches, in the iPhone Duo and an iPhone Pro simulator (iOS 27.2), screenshots; `tests/reports_test.m`, `tests/trackpad_test.c`|
 |**Game updates without the Mac** (`PocketDepot.m`, `PocketInstalledGame.m`): against Steam itself, the public branch's build and manifest read from PICS; the whole macOS depot (930 MB) fetched from Steam's content servers in 54 s, every chunk decrypted, decompressed (zstd) and checked, identical to the Steam install; the same build fetched reusing the installed one in 2 s; an update put in place, a failed start offered back, going back, and the build before removed once the new one starts|`tests/depot_live.py` (by hand, as the account in `STEAM_USER`)|
 |Brighter Pocket Companion builds from this repository and finds the game in Steam's library by itself|`tools/make_companion.sh --dmg`; its Brighter Shores page|
 
@@ -96,10 +97,11 @@ Seen on the iPhone Duo:
   game starts offline and the sign-in sheet comes over its title screen); the phone has a kept
   login.
 - **The game's servers across a trip to another app**: the app keeps running in the background
-  (patch 0026); whether the game's own server connection survives a long absence in the world
+  (patch 0026), beside another app's sound since patch 0050, which the simulator cannot show (it
+  neither suspends an app nor interrupts its sound for another's); whether the game's own server connection survives a long absence in the world
   is not measured yet.
-- **The touch gestures on the device**: double-tap to right-click, pinch to zoom and the cursor
-  speed pass their host test (`tests/trackpad_test.c`); a player has not yet tried them.
+- **The touch gestures on the device**: double-tap to right-click, pinch to zoom, the cursor
+  speed and three fingers to switch pass their host test (`tests/trackpad_test.c`); a player has not yet tried them.
 - **A stale Steam session caught before the game signs in**: the keepalive and the ticket
   acknowledgement are in place; the case reported (idle at the main menu, then every sign-in
   to the game refused) has not been reproduced since.

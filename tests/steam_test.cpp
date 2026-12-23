@@ -28,7 +28,13 @@ static int bridge_account(uint64_t *steam_id, char *name, size_t size) {
     if (name && size) snprintf(name, size, "Joe");
     return 1;
 }
+static int asked_signed_out;   // logins to the game while nobody is signed in: the app offers the sign-in then
 static void bridge_ticket(const char *identity, PocketSteamTicketDone done, void *context) {
+    if (!signed_in) {
+        asked_signed_out++;
+        done(context, STEAM_RESULT_NO_CONNECTION, nullptr, 0, 0);
+        return;
+    }
     ticket_identity = identity;
     ticket_done = done;
     ticket_context = context;
@@ -175,7 +181,7 @@ int main() {
     TicketCallback other;   // another callback number hears nothing
     SteamAPI_RegisterCallback(&other, STEAM_CALLBACK_MICROTXN_AUTHORIZATION);
     uint32_t handle = user->GetAuthTicketForWebApi("brightershores");
-    assert(handle != 0 && ticket.runs == 0);
+    assert(handle != 0 && ticket.runs == 0 && asked_signed_out == 1);
     SteamAPI_RunCallbacks();
     assert(ticket.runs == 1 && other.runs == 0);
     assert(ticket.last.ticket == handle && ticket.last.result == STEAM_RESULT_NO_CONNECTION && ticket.last.size == 0);

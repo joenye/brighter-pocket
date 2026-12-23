@@ -11,6 +11,10 @@
 #import "PocketCompanion.h"
 #import "PocketAnalytics.h"
 #import "PocketGameUpdates.h"
+#import "PocketReports.h"
+#import "PocketSteamLaunch.h"
+#import "PocketReportText.h"
+#import "PocketTheme.h"
 #import <QuartzCore/QuartzCore.h>
 #include <stdatomic.h>
 #include <string.h>
@@ -22,7 +26,7 @@ static const char WindowMarker[] = "window 'Brighter Shores' on screen";
 
 // When Apple's signature for this build runs out: embedded.mobileprovision's ExpirationDate
 // (the plist inside its signed envelope), or nil without one (the simulator, an unsigned build).
-static NSDate *SignatureExpiry(void) {
+NSDate *PocketSignatureExpiry(void) {
     static NSDate *expiry;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -87,38 +91,23 @@ static NSString *PlainStep(NSString *status) {
     if ([line hasPrefix:@"Loading"]) return @"Loading the game…";
     return nil;
 }
-// A start that ended, in plain words; the launcher's own text stays in Details.
-static NSString *PlainFailure(NSString *status) {
-    NSString *again = @"Close Brighter Pocket in the app switcher and open it again to try again.";
-    if ([status hasPrefix:@"Native startup stopped"])
-        return [NSString stringWithFormat:@"The game stopped while it was starting. %@ If it happens again, Details has the log to share.", again];
-    if ([status hasPrefix:@"Steam Cloud sync failed"])
-        return [NSString stringWithFormat:@"Your saves couldn't be synced with Steam Cloud, so the game didn't start. Your saves are kept "
-                                          @"on this device. Check the internet connection, then %@", again.lowercaseString];
-    if ([status hasPrefix:@"Cannot open native runtime log"])
-        return @"Brighter Pocket couldn't write its log. Free some storage space on this device, then open the app again.";
-    if ([status hasPrefix:@"Local launch could not prepare"] || [status hasPrefix:@"Developer service could not prepare"])
-        return [NSString stringWithFormat:@"The game's memory couldn't be prepared. %@", again];
-    if ([status hasPrefix:@"Local signing could not start"])
-        return [NSString stringWithFormat:@"This device's copy of the game couldn't be started. %@", again];
-    return status;
-}
-
 @implementation PocketLoadingView {
     PocketStatusLabel *_status;
     UIStackView *_stack;
     CATextLayer *_step, *_percent;
     UIView *_progress;
     CALayer *_fill;
-    UILabel *_message;
+    UILabel *_heading, *_message;
+    NSLayoutConstraint *_toFoot, *_toActions;   // where the text's part of the screen ends
+    UIStackView *_actions;   // a message's buttons (showTitle:)
     UIButton *_detailsButton;
     UIView *_details;
     PocketLayerHost *_stepHost;
-    UITraitCollection *_traits;   // for the layers' colours, which the background queue sets too
     dispatch_queue_t _queue;
     dispatch_source_t _timer;
     _Atomic double _trackWidth, _fraction;
-    BOOL _watching, _stopped, _problem;
+    BOOL _watching, _stopped;
+    NSString *_shown;
 }
 
 static const CGFloat BarHeight = 4;
@@ -136,14 +125,11 @@ static CATextLayer *TextLayer(UIFont *font) {
 
 - (instancetype)initWithDetails:(NSArray<UIView *> *)details diagnostics:(UIButton *)diagnostics {
     if (!(self = [super initWithFrame:CGRectZero])) return nil;
-    self.backgroundColor = UIColor.systemBackgroundColor;
-    _traits = self.traitCollection;
+    self.backgroundColor = PocketPage();
+    self.tintColor = PocketGold();
     _queue = dispatch_queue_create("pocket.loading-progress", DISPATCH_QUEUE_SERIAL);
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(launchProgress:) name:PocketLaunchProgressNotification object:nil];
     __weak PocketLoadingView *weakSelf = self;
-    [self registerForTraitChanges:@[UITraitUserInterfaceStyle.class] withHandler:^(__unused id<UITraitEnvironment> environment, __unused UITraitCollection *previous) {
-        [weakSelf coloursChanged];
-    }];
 
     UIScrollView *scroll = [UIScrollView new];
     scroll.translatesAutoresizingMaskIntoConstraints = NO;
@@ -188,13 +174,13 @@ static CATextLayer *TextLayer(UIFont *font) {
     [_stack setCustomSpacing:24 afterView:title];
 
     // Two days or less before Apple's signature runs out: when, and what to do, before it stops opening.
-    NSDate *expiry = SignatureExpiry();
+    NSDate *expiry = PocketSignatureExpiry();
     if (expiry && expiry.timeIntervalSinceNow < 2 * 86400) {
         UILabel *renew = [UILabel new];
         renew.numberOfLines = 0;
         renew.textAlignment = NSTextAlignmentCenter;
         renew.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
-        renew.textColor = UIColor.systemOrangeColor;
+        renew.textColor = PocketWarn();
         NSString *date = [NSDateFormatter localizedStringFromDate:expiry dateStyle:NSDateFormatterFullStyle timeStyle:NSDateFormatterNoStyle];
         renew.text = [NSString stringWithFormat:@"Pocket stops opening on %@. Connect to your %@ and click Renew Pocket in Brighter Pocket Companion.",
                                                 date, PocketCompanionComputer()];
@@ -220,7 +206,7 @@ static CATextLayer *TextLayer(UIFont *font) {
     _progress.hidden = YES;
     UIView *track = [UIView new];
     track.translatesAutoresizingMaskIntoConstraints = NO;
-    track.backgroundColor = UIColor.tertiarySystemFillColor;
+    track.backgroundColor = PocketRaised();
     track.layer.cornerRadius = BarHeight / 2;
     track.clipsToBounds = YES;
     [_progress addSubview:track];
@@ -230,6 +216,7 @@ static CATextLayer *TextLayer(UIFont *font) {
     _fill = [CALayer layer];
     _fill.anchorPoint = CGPointZero;
     _fill.cornerRadius = BarHeight / 2;
+    _fill.backgroundColor = PocketGold().CGColor;
     CALayer *fillHost = [CALayer layer];
     [fillHost addSublayer:_fill];
     PocketLayerHost *trackHost = [PocketLayerHost new];
@@ -244,6 +231,7 @@ static CATextLayer *TextLayer(UIFont *font) {
     percent.translatesAutoresizingMaskIntoConstraints = NO;
     percent.height = ceil(percentFont.lineHeight) + 2;
     _percent = TextLayer(percentFont);
+    _percent.foregroundColor = PocketDimText().CGColor;
     [percent.layer addSublayer:_percent];
     [_progress addSubview:percent];
     [NSLayoutConstraint activateConstraints:@[
@@ -262,22 +250,41 @@ static CATextLayer *TextLayer(UIFont *font) {
     ]];
     [_stack addArrangedSubview:_progress];
 
-    // A message: a failure in full, or what the launcher said that has no plain form.
+    // A message: what to do about a failure (under its title), or what the launcher said that has no plain form.
+    _heading = [UILabel new];
+    _heading.numberOfLines = 0;
+    _heading.textAlignment = NSTextAlignmentCenter;
+    _heading.font = [UIFont systemFontOfSize:[UIFont preferredFontForTextStyle:UIFontTextStyleTitle2].pointSize weight:UIFontWeightSemibold];
+    _heading.textColor = PocketText();
+    _heading.accessibilityTraits = UIAccessibilityTraitHeader;
+    _heading.hidden = YES;
+    [_stack addArrangedSubview:_heading];
     _message = [UILabel new];
     _message.numberOfLines = 0;
     _message.textAlignment = NSTextAlignmentCenter;
     _message.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
-    _message.textColor = UIColor.secondaryLabelColor;
+    _message.textColor = PocketDimText();
     _message.hidden = YES;
     [_stack addArrangedSubview:_message];
 
-    // Details: the launcher's own status, its elapsed time and activity, Diagnostics.
+    // Its buttons, at the foot of the screen, under a thumb.
+    _actions = [UIStackView new];
+    _actions.distribution = UIStackViewDistributionFillEqually;
+    _actions.spacing = 12;
+    _actions.hidden = YES;
+    _actions.translatesAutoresizingMaskIntoConstraints = NO;
+    [self addSubview:_actions];
+    [self layActions];
+    [self registerForTraitChanges:@[UITraitVerticalSizeClass.class] withAction:@selector(layActions)];
+
+    // Development runs (offerDetails): the launcher's own status, its elapsed time and activity, Diagnostics.
     UIButtonConfiguration *plain = [UIButtonConfiguration plainButtonConfiguration];
     plain.imagePlacement = NSDirectionalRectEdgeTrailing;
     plain.imagePadding = 4;
     plain.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithTextStyle:UIFontTextStyleFootnote];
     _detailsButton = [UIButton buttonWithConfiguration:plain primaryAction:nil];
     [_detailsButton addTarget:self action:@selector(toggleDetails) forControlEvents:UIControlEventTouchUpInside];
+    _detailsButton.hidden = YES;
     [_stack addArrangedSubview:_detailsButton];
     [_stack setCustomSpacing:4 afterView:_detailsButton];
 
@@ -285,7 +292,7 @@ static CATextLayer *TextLayer(UIFont *font) {
     _status.screen = self;
     _status.numberOfLines = 0;
     _status.font = [UIFont monospacedSystemFontOfSize:13 weight:UIFontWeightRegular];
-    _status.textColor = UIColor.secondaryLabelColor;
+    _status.textColor = PocketDimText();
     UIStackView *inner = [[UIStackView alloc] initWithArrangedSubviews:[[@[_status] arrayByAddingObjectsFromArray:details]
                                                                           arrayByAddingObject:diagnostics]];
     inner.axis = UILayoutConstraintAxisVertical;
@@ -294,7 +301,7 @@ static CATextLayer *TextLayer(UIFont *font) {
     inner.layoutMargins = UIEdgeInsetsMake(14, 16, 14, 16);
     inner.layoutMarginsRelativeArrangement = YES;
     _details = [UIView new];
-    _details.backgroundColor = UIColor.secondarySystemBackgroundColor;
+    _details.backgroundColor = PocketPanel();
     _details.layer.cornerRadius = 10;
     _details.layer.cornerCurve = kCACornerCurveContinuous;
     _details.hidden = YES;
@@ -315,11 +322,21 @@ static CATextLayer *TextLayer(UIFont *font) {
     centred.priority = UILayoutPriorityDefaultHigh + 10;
     NSLayoutConstraint *inPage = [_stack.centerXAnchor constraintEqualToAnchor:page.centerXAnchor];
     inPage.priority = UILayoutPriorityDefaultLow;
+    _toFoot = [scroll.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor];
+    _toActions = [scroll.bottomAnchor constraintEqualToAnchor:_actions.topAnchor];
+    NSLayoutConstraint *actionsWide = [_actions.widthAnchor constraintEqualToAnchor:self.widthAnchor constant:-48];
+    actionsWide.priority = UILayoutPriorityDefaultHigh;
+    NSLayoutConstraint *actionsCentred = [_actions.centerXAnchor constraintEqualToAnchor:self.centerXAnchor];
+    actionsCentred.priority = UILayoutPriorityDefaultHigh + 10;
     [NSLayoutConstraint activateConstraints:@[
+        [_actions.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-16],
+        [_actions.widthAnchor constraintLessThanOrEqualToConstant:440], actionsWide, actionsCentred,
+        [_actions.leadingAnchor constraintGreaterThanOrEqualToAnchor:safe.leadingAnchor constant:16],
+        [_actions.trailingAnchor constraintLessThanOrEqualToAnchor:safe.trailingAnchor constant:-16],
         [scroll.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
         [scroll.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
         [scroll.topAnchor constraintEqualToAnchor:safe.topAnchor],
-        [scroll.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor],
+        _toFoot,
         [page.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor],
         [page.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor],
         [page.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor],
@@ -338,6 +355,7 @@ static CATextLayer *TextLayer(UIFont *font) {
         [title.widthAnchor constraintLessThanOrEqualToAnchor:_stack.widthAnchor],
         [step.widthAnchor constraintEqualToAnchor:_stack.widthAnchor],
         [_progress.widthAnchor constraintEqualToAnchor:_stack.widthAnchor],
+        [_heading.widthAnchor constraintEqualToAnchor:_stack.widthAnchor],
         [_message.widthAnchor constraintEqualToAnchor:_stack.widthAnchor],
         [_details.widthAnchor constraintEqualToAnchor:_stack.widthAnchor],
         [inner.leadingAnchor constraintEqualToAnchor:_details.leadingAnchor],
@@ -345,37 +363,41 @@ static CATextLayer *TextLayer(UIFont *font) {
         [inner.topAnchor constraintEqualToAnchor:_details.topAnchor],
         [inner.bottomAnchor constraintEqualToAnchor:_details.bottomAnchor],
     ]];
-    [self coloursChanged];
-    [self setStep:@"Getting ready…" problem:NO];
+    [self setStep:@"Getting ready…"];
     return self;
 }
 
-// The layers' colours, resolved for the light or dark appearance (a layer takes no dynamic colour).
-- (void)coloursChanged {
-    _traits = self.traitCollection;
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    _fill.backgroundColor = [self.tintColor resolvedColorWithTraitCollection:_traits].CGColor;
-    _percent.foregroundColor = [UIColor.secondaryLabelColor resolvedColorWithTraitCollection:_traits].CGColor;
-    _step.foregroundColor = [(_problem ? UIColor.systemRedColor : UIColor.labelColor) resolvedColorWithTraitCollection:_traits].CGColor;
-    [CATransaction commit];
-}
-- (void)tintColorDidChange {
-    [super tintColorDidChange];
-    [self coloursChanged];
+// One above the other, or beside each other on a phone held sideways.
+- (void)layActions {
+    _actions.axis = self.traitCollection.verticalSizeClass == UIUserInterfaceSizeClassCompact ? UILayoutConstraintAxisHorizontal : UILayoutConstraintAxisVertical;
 }
 
 - (UILabel *)status { return _status; }
 
-// Any thread: the step's words (a problem in red), the bar and its percentage, committed and
-// flushed at once.
-- (void)setStep:(NSString *)text problem:(BOOL)problem {
-    _problem = problem;
-    UIColor *color = [(problem ? UIColor.systemRedColor : UIColor.labelColor) resolvedColorWithTraitCollection:_traits];
+- (void)showTitle:(NSString *)title message:(NSString *)message buttons:(NSArray<UIButton *> *)buttons {
+    _heading.text = title;
+    _message.text = message;
+    for (UIView *button in _actions.arrangedSubviews) [button removeFromSuperview];
+    for (UIButton *button in buttons) [_actions addArrangedSubview:button];
+    _heading.hidden = _message.hidden = _actions.hidden = NO;
+    _stepHost.hidden = _progress.hidden = YES;
+    _toFoot.active = NO;
+    _toActions.active = YES;
+    UIAccessibilityPostNotification(UIAccessibilityScreenChangedNotification, _heading);
+}
+- (void)hideMessage {
+    _heading.hidden = _message.hidden = _actions.hidden = YES;
+    _stepHost.hidden = NO;
+    _toActions.active = NO;
+    _toFoot.active = YES;
+}
+
+// Any thread: the step's words, the bar and its percentage, committed and flushed at once.
+- (void)setStep:(NSString *)text {
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     _step.string = text;
-    _step.foregroundColor = color.CGColor;
+    _step.foregroundColor = PocketText().CGColor;
     [CATransaction commit];
     if (NSThread.isMainThread) _stepHost.accessibilityLabel = text;
     else [CATransaction flush];
@@ -399,10 +421,7 @@ static CATextLayer *TextLayer(UIFont *font) {
     [CATransaction commit];
 }
 
-- (void)setDetailsOffered:(BOOL)offered {
-    _detailsButton.hidden = !offered;
-    if (!offered) _details.hidden = YES;
-}
+- (void)offerDetails { _detailsButton.hidden = NO; }
 - (void)setDetailsTitle {
     UIButtonConfiguration *configuration = _detailsButton.configuration;
     configuration.title = _details.hidden ? (_stopped ? @"Details and Logs" : @"Details") : @"Hide Details";
@@ -418,7 +437,7 @@ static CATextLayer *TextLayer(UIFont *font) {
     if (_stopped) { [self showStopped]; return; }
     if (_watching || !text.length) return;
     NSString *plain = PlainStep(text);
-    if (plain) [self setStep:plain problem:NO];
+    if (plain) [self setStep:plain];
     _message.text = plain ? nil : text;
     _message.hidden = plain != nil;
 }
@@ -428,7 +447,7 @@ static CATextLayer *TextLayer(UIFont *font) {
     if (_watching || _stopped) return;
     NSString *text = notification.userInfo[@"text"];
     NSNumber *fraction = notification.userInfo[@"fraction"];
-    if (text) [self setStep:text problem:NO];
+    if (text) [self setStep:text];
     _message.hidden = YES;
     _progress.hidden = fraction == nil;
     if (fraction) [self showFraction:fraction.doubleValue];
@@ -439,7 +458,7 @@ static CATextLayer *TextLayer(UIFont *font) {
     _watching = YES;
     _message.hidden = YES;
     _progress.hidden = NO;
-    [self setStep:@"Loading the game…" problem:NO];
+    [self setStep:@"Loading the game…"];
     [self showFraction:0];
     // The game holds the main thread from here: lay out and commit now.
     [self layoutIfNeeded];
@@ -471,7 +490,7 @@ static CATextLayer *TextLayer(UIFont *font) {
         if (up) {
             [NSUserDefaults.standardUserDefaults setInteger:lines forKey:LogLinesKey];
             [view showFraction:1];
-            [view setStep:@"Brighter Shores is ready." problem:NO];
+            [view setStep:@"Brighter Shores is ready."];
             [view stopWatching];
             return;
         }
@@ -492,14 +511,25 @@ static CATextLayer *TextLayer(UIFont *font) {
     _stopped = YES;
     [self stopWatching];
     NSString *text = _status.text ?: @"";
+    if ([_shown isEqualToString:text]) return;   // (said already)
+    _shown = text;
     _progress.hidden = YES;
     if ([text hasSuffix:@" closed."]) {
-        [self setStep:@"Brighter Shores closed." problem:NO];
+        [self setStep:@"Brighter Shores closed."];
         _message.hidden = YES;
     } else {
-        [self setStep:@"Brighter Shores couldn't start" problem:YES];
-        _message.text = PlainFailure(text);
-        _message.hidden = !_message.text.length;
+        NSString *title = nil;
+        NSString *plain = PocketPlainFailure(text, PocketCompanionComputer(), PocketCompanionInstallName(), &title);
+        // (one guest start a process: another try is another opening)
+        [self showTitle:title message:plain buttons:@[
+            PocketButton(@"Close Pocket", YES, ^(__unused UIButton *button) { PocketReportsClosing(); exit(0); }),
+            PocketButton(@"Share Bug Report", NO, ^(UIButton *button) {
+                UIViewController *top = PocketTopController();
+                if (top) PocketShareReport(top, button);
+            })]];
+        // The launcher's own words are for the report.
+        NSLog(@"[app] the start stopped: %@", text);
+        PocketReportsNote([NSString stringWithFormat:@"%@. %@", title, plain]);
     }
     [self setDetailsTitle];
 }

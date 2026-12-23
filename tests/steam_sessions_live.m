@@ -3,7 +3,8 @@
 // one, and what the takeover (PocketSteamClient's takeOverPlaying) does. The account and its refresh token
 // come from the environment, never printed.
 //
-// usage: steam_sessions_live [--play] [--take-over] [--ticket IDENTITY] [--seconds N] [--name NAME]
+// usage: steam_sessions_live [--play] [--take-over] [--ticket IDENTITY] [--seconds N] [--name NAME] [--login-id N]
+//   --login-id N  log on with this login ID, as each of a device's sessions does (default: a random one)
 //   --play        tell Steam this session plays Brighter Shores (its ownership ticket, then games played)
 //   --take-over   first, if another session plays, end its game as the app's Play Here does
 //   --ticket ID   then ask for a web API ticket for ID, as the game does at its login
@@ -25,6 +26,7 @@ int main(int argc, const char **argv) {
         BOOL play = NO, takeOver = NO;
         NSString *ticket = nil, *name = @"other";
         double seconds = 30;
+        uint32_t loginID = 0;
         for (int i = 1; i < argc; i++) {
             NSString *arg = @(argv[i]);
             if ([arg isEqualToString:@"--play"]) play = YES;
@@ -32,6 +34,7 @@ int main(int argc, const char **argv) {
             else if ([arg isEqualToString:@"--ticket"] && i + 1 < argc) ticket = @(argv[++i]);
             else if ([arg isEqualToString:@"--seconds"] && i + 1 < argc) seconds = atof(argv[++i]);
             else if ([arg isEqualToString:@"--name"] && i + 1 < argc) name = @(argv[++i]);
+            else if ([arg isEqualToString:@"--login-id"] && i + 1 < argc) loginID = (uint32_t)strtoul(argv[++i], NULL, 0);
             else { fprintf(stderr, "unknown argument %s\n", argv[i]); return 2; }
         }
         NSDictionary *environment = NSProcessInfo.processInfo.environment;
@@ -39,6 +42,13 @@ int main(int argc, const char **argv) {
         if (!account.length || !token.length) { fprintf(stderr, "no account in the environment\n"); return 2; }
 
         PocketSteamClient *client = [PocketSteamClient new];
+        client.loginID = loginID;
+        [NSNotificationCenter.defaultCenter addObserverForName:PocketSteamPlayingStateNotification object:client queue:nil
+                                                    usingBlock:^(NSNotification *note) {
+            uint32_t other = 0;
+            BOOL blocked = [(PocketSteamClient *)note.object playingElsewhere:&other];
+            Say(name, [NSString stringWithFormat:@"Steam says: playing elsewhere %@ (app %u)", blocked ? @"yes" : @"no", other]);
+        }];
         NSError *error = nil;
         if (![client connect:&error] || ![client logOnAccount:account refreshToken:token error:&error]) {
             Say(name, [NSString stringWithFormat:@"logon failed: %@ %ld", error.domain, (long)error.code]);

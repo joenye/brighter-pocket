@@ -22,6 +22,15 @@ static int PocketGunzip(const uint8_t *data, size_t size, uint8_t *output, size_
     return status == Z_STREAM_END && stream.total_out == output_size ? 0 : -1;
 }
 
+// The server that last turned a sign-in away for trouble of its own (set when given one), for every client.
+static NSString *TroubledServer(NSString *_Nullable set) {
+    static NSString *host;
+    @synchronized (PocketSteamClient.class) {
+        if (set) host = [set copy];
+        return host;
+    }
+}
+
 @interface PocketSteamClient ()
 - (void)sendFrame:(NSData *)frame;
 @end
@@ -38,6 +47,7 @@ static void PocketSend(void *context, const uint8_t *frame, size_t size) {
     NSError *_failure;
     dispatch_source_t _heartbeat;
     uint32_t _appID;   // the game startGame: started
+    NSString *_host;   // the server connected to
 }
 
 - (instancetype)init {
@@ -142,6 +152,10 @@ static void PocketSend(void *context, const uint8_t *frame, size_t size) {
             if (servers.count == PocketSteamServersTried) break;
         }
     if (!servers.count) { if (error) *error = PocketError(PocketSteamErrorNoServer); return NO; }
+    // The one that last turned a sign-in away for trouble of its own goes last: the directory still names it first.
+    NSString *troubled = TroubledServer(nil);
+    for (NSURL *url in servers.copy)
+        if ([url.host isEqualToString:troubled]) { [servers removeObject:url]; [servers addObject:url]; }
     // A server the network will not reach (its TLS handshake reset, say) costs one try: each in
     // the directory's order until one answers a WebSocket ping.
     for (NSURL *url in servers) {
@@ -158,6 +172,7 @@ static void PocketSend(void *context, const uint8_t *frame, size_t size) {
             [_condition lock];
             _failure = nil;
             _socket = socket;
+            _host = url.host;
             [self readFrom:_socket];
             pocket_steam_hello(_session);
             [_condition unlock];
@@ -241,6 +256,7 @@ static void PocketSend(void *context, const uint8_t *frame, size_t size) {
 
 - (BOOL)logOnAccount:(NSString *)account refreshToken:(NSString *)token error:(NSError **)error {
     [_condition lock];
+    pocket_steam_set_login_id(_session, _loginID);
     pocket_steam_logon(_session, account.UTF8String, token.UTF8String, "Brighter Pocket");
     [_condition unlock];
     PocketSteamSession *session = _session;
@@ -251,7 +267,11 @@ static void PocketSend(void *context, const uint8_t *frame, size_t size) {
     BOOL online = pocket_steam_status(_session, &result) == POCKET_STEAM_ONLINE;
     int seconds = pocket_steam_heartbeat_seconds(_session);
     [_condition unlock];
-    if (!online) { if (error) *error = PocketError(result); return NO; }
+    if (!online) {
+        if (pocket_steam_logon_answer(result) == POCKET_STEAM_LOGON_AGAIN) TroubledServer(_host);
+        if (error) *error = PocketError(result);
+        return NO;
+    }
     _heartbeat = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0));
     dispatch_source_set_timer(_heartbeat, dispatch_time(DISPATCH_TIME_NOW, (int64_t)seconds * NSEC_PER_SEC),
                               (uint64_t)seconds * NSEC_PER_SEC, NSEC_PER_SEC);
@@ -403,7 +423,7 @@ static void PocketSend(void *context, const uint8_t *frame, size_t size) {
 
 - (BOOL)isOnline {
     [_condition lock];
-    BOOL online = pocket_steam_status(_session, NULL) == POCKET_STEAM_ONLINE && !_failure;
+    BOOL online = _socket && pocket_steam_status(_session, NULL) == POCKET_STEAM_ONLINE && !_failure;
     [_condition unlock];
     return online;
 }

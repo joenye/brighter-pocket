@@ -36,6 +36,8 @@ with no network) and every connect is unreachable, so `tests/run.sh` is hermetic
   phone's do; reads, writes and poll are the host socket's.
 - `--steam-live` (needs `--network`): the bridge the game's Steam library reaches answers with a
   real Steam session (`STEAM_USER`'s login as DepotDownloader remembers it), connected directly.
+- `--sign-in-at FRAME`: signed out until that frame, as a player who signs in over the running game;
+  the report says what the game asked of the account and when.
 - `--reach NAME:PORT` (repeatable): only these servers, by the name the client looked up; any
   other connect is refused as with no network.
 - `--record-network FILE`: every read and write on the game's connections (frame, peer,

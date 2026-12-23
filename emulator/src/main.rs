@@ -64,6 +64,9 @@ pub struct Options {
     /// As when the player chose to play offline: the app's Steam session has no account.
     #[arg(long)]
     pub offline: bool,
+    /// The app's Steam session has its account only from FRAME on, as when Steam answered after the game started.
+    #[arg(long, value_name = "FRAME", default_value_t = 0)]
+    pub sign_in_at: u64,
     /// The device is online: the client's lookups use this machine's resolver and its
     /// connections go out from here directly. Without it nothing leaves: every lookup of a name
     /// fails as with no network.
