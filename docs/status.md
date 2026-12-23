@@ -54,6 +54,7 @@ Seen on the iPhone Duo:
 |**The dark screens, bug reports and three fingers** (patches 0005, 0050, 0025; 1.0.0): the loading screen, a failed start, the question after a crash, the share sheet and its file (both sessions' logs, no account, path or token in it), the settings and the Steam sign-in, both ways up and with larger text; three fingers switching touch and cursor with no click reaching the game; the sound starting again after an interruption|by hand, with made-up touches, in the iPhone Duo and an iPhone Pro simulator (iOS 27.2), screenshots; `tests/reports_test.m`, `tests/trackpad_test.c`|
 |**Game updates without the Mac** (`PocketDepot.m`, `PocketInstalledGame.m`): against Steam itself, the public branch's build and manifest read from PICS; the whole macOS depot (930 MB) fetched from Steam's content servers in 54 s, every chunk decrypted, decompressed (zstd) and checked, identical to the Steam install; the same build fetched reusing the installed one in 2 s; an update put in place, a failed start offered back, going back, and the build before removed once the new one starts|`tests/depot_live.py` (by hand, as the account in `STEAM_USER`); the same steps without the network, and an update over one that never started, `tests/installed_game_test.m`|
 |**A first start with no game on the device** (1.0.0, the app the companion for Windows carries, Local signing): signed in to Steam, build 27442963 (v0.106.4, about 1,010 MB) downloaded and put in place in three minutes, its code signed by the app, and the game at its title screen signed in to Steam, with nothing tapped or restarted|the iPhone Duo simulator (iOS 27.2), its log and screenshots, 23 December|
+|**Apple's USB driver, installed by the companion for Windows** (1.0.1, `windows/core/src/driver.rs`): downloaded from Apple, checked, installed on a Windows that had none, its service answering, and installed again over itself|CI's `driver` job (a new GitHub Windows machine each time, where nothing asks for permission), 23 December; no iPhone or iPad was connected|
 |Brighter Pocket Companion builds from this repository, and builds Pocket without the game (1.0.0)|`tools/make_companion.sh`; `tools/install.sh`'s build step|
 
 ## Not verified yet
@@ -69,7 +70,8 @@ Seen on the iPhone Duo:
   Windows program too; its window, with the answers made up; Apple's own reader opening the identity it hands
   over; the companion's sign-in as far as Apple's answer to an address that is nobody's; the app it carries,
   in the simulator, downloading the game (v0.106.4), going on after it was closed, signing its code and
-  starting it. Left to a first device: Apple accepting the sign-in, the copy over USB from Windows, and iOS
+  starting it. Left to a first device: Windows asking for permission to install
+  Apple's driver and the driver finding the phone (1.0.1), Apple accepting the sign-in, the copy over USB from Windows, and iOS
   accepting the game's code signed on the phone with a certificate named "iPhone Developer" (next entry, for a
   free account).
 - **A free Personal Team's build past its start** (patch 0022; a player's result is in the
