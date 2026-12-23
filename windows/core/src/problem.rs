@@ -114,6 +114,12 @@ const RULES: &[Rule] = &[
         step: Some(Step::Account),
     },
     Rule {
+        says: &["address must start with https://"],
+        title: "That server address won't work",
+        advice: "The anisette server's address, under Advanced, has to start with https://.",
+        step: Some(Step::Account),
+    },
+    Rule {
         says: &["has no developer team"],
         title: "This Apple Account isn't set up to sign apps yet",
         advice: "Sign in with it once at developer.apple.com/account and accept the agreement it shows. That's free. Then sign in here again.",

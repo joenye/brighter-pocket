@@ -46,10 +46,11 @@ installed Mac companion reads `releases/latest/download/appcast.xml`, and the Wi
 3. Try it: `tools/release/release.sh --unsigned` (the same steps, ad hoc, no notarization or
    Sparkle signature) writes `build/release/`. The Windows installer is an artifact of any CI run,
    `windows-companion`.
-4. If the game has been updated since the last release, run `tests/run.sh` with the current client
-   (`tools/fetch_client.py`): it fails when the game imports something new, which the app for Windows
-   needs in `windows/imports.json` (docs/windows.md). The runners have no client, so nothing there
-   notices.
+4. Two checks no runner can make. If the game has been updated since the last release, run
+   `tests/run.sh` with the current client (`tools/fetch_client.py`): it fails when the game imports
+   something the app for Windows was not built for (`windows/imports.json`, docs/windows.md). And on
+   Windows, in `windows/`, see that Apple still takes the companion's sign-in:
+   `cargo test -p pocket-setup apple_refuses -- --ignored --nocapture`.
 5. Commit, then tag and push the tag: `git tag -s vx.y.z -m "Brighter Pocket Companion x.y.z"`,
    `git push origin vx.y.z`.
 6. Nothing else: the run starts by itself. It checks the tag is `v` + `VERSION`, that the

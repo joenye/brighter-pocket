@@ -24,10 +24,15 @@ use serde::{Deserialize, Serialize};
 
 pub const ANISETTE_SERVER: &str = isideload::anisette::remote_v3::DEFAULT_ANISETTE_V3_URL;
 
-/// Apple's sign-in server says it is busy (502, 503, 504) now and then, for a moment. One more try,
-/// no more: a password sent again and again can lock an Apple Account.
-const BUSY_TRIES: u32 = 2;
-const BUSY_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
+/// How often one sign-in is begun again by itself, and how long it waits first (longer each time).
+/// Apple turns about half of all new device identities away (-29004) and goes on refusing those it
+/// has, and for whole days its server answers half of what it is asked with "busy" (502, 503, 504):
+/// seen in December 2026, when a sign-in begun once more often failed than not.
+const TRIES: u32 = 8;
+const WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
+/// How often the password's proof may be sent in one sign-in: a wrong one sent again and again
+/// locks an Apple Account.
+const PROOFS: u32 = 2;
 
 /// What only the player can answer while the work goes on.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -108,14 +113,14 @@ impl Session {
 }
 
 pub(crate) fn storage() -> Box<dyn SideloadingStorage> {
-    #[cfg(windows)]
+    #[cfg(all(windows, not(test)))]
     return Box::new(isideload::util::keyring_storage::KeyringStorage::new(crate::NAME.into()));
-    #[cfg(not(windows))]
+    #[cfg(any(not(windows), test))]
     return Box::new(memory::Shared);
 }
 
-/// Development builds elsewhere than Windows keep nothing on disk.
-#[cfg(not(windows))]
+/// Tests, and development builds elsewhere than Windows, keep nothing.
+#[cfg(any(not(windows), test))]
 mod memory {
     use super::*;
     use isideload::util::storage::InMemoryStorage;
@@ -143,15 +148,45 @@ pub fn forget_device_identity() -> Result<(), Report> {
     Ok(())
 }
 
-/// Whether Apple's sign-in server was busy, not the account refused (a wrong password is a 200).
-fn busy(report: &Report) -> bool {
-    let text = report.to_string();
-    ["502 Bad Gateway", "503 Service", "504 Gateway"].iter().any(|status| text.contains(status))
+/// What a failed sign-in allows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Again {
+    /// Apple refuses this device identity: only another one can work.
+    NewIdentity,
+    /// Apple's server was busy before it was shown any proof of the password.
+    Free,
+    /// It was busy with the proof, which may have counted.
+    Proof,
+    /// Try no more: refused, or another try would send the player another code.
+    No,
+}
+
+/// `asked`: a code was asked for. Then only the sign-in after a right code is begun again: Apple
+/// knows the device by then and asks for none.
+fn again(failure: &str, asked: bool) -> Again {
+    let says = |text: &str| failure.contains(text);
+    let busy = busy(failure);
+    if asked && !(busy && says("Failed to login again")) {
+        Again::No
+    } else if says("-29004") {
+        Again::NewIdentity
+    } else if !busy {
+        Again::No
+    } else if says("proof login request") {
+        Again::Proof
+    } else {
+        Again::Free
+    }
+}
+
+/// Whether Apple's server was busy, not the account refused (a wrong password is a 200).
+fn busy(failure: &str) -> bool {
+    ["502 Bad Gateway", "503 Service", "504 Gateway"].iter().any(|status| failure.contains(status))
 }
 
 async fn log_in(email: &str, password: &str, server: &str, ask: &Ask) -> Result<AppleAccount, Report> {
     let asked = Arc::new(AtomicBool::new(false));
-    let mut tries = 0;
+    let (mut tries, mut proofs) = (0, 0);
     loop {
         tries += 1;
         let (codes, code_asked) = (ask.clone(), asked.clone());
@@ -164,12 +199,30 @@ async fn log_in(email: &str, password: &str, server: &str, ask: &Ask) -> Result<
                 async move { Ok(code_answer(codes(code_question(request)).await)) }
             })
             .await;
-        match login {
-            // Never after a code was asked for: another try would send another code.
-            Err(error) if tries < BUSY_TRIES && !asked.load(Ordering::Relaxed) && busy(&error) => {
-                tracing::info!("Apple's sign-in server is busy; trying once more");
-                tokio::time::sleep(BUSY_WAIT).await;
-            }
+        let error = match login {
+            Ok(account) => return Ok(account),
+            Err(error) => error,
+        };
+        let next = again(&error.to_string(), asked.load(Ordering::Relaxed));
+        proofs += u32::from(next == Again::Proof);
+        if next == Again::No || tries >= TRIES || proofs >= PROOFS {
+            return Err(error);
+        }
+        tracing::info!("Apple did not take the sign-in; trying again ({next:?}, {tries})");
+        if next == Again::NewIdentity {
+            forget_device_identity()?;
+        }
+        tokio::time::sleep(WAIT * tries.min(4)).await;
+    }
+}
+
+/// Work with a signed-in account that a busy server cut short, begun again: it sends no password.
+async fn through_busy<T>(mut work: impl AsyncFnMut() -> Result<T, Report>) -> Result<T, Report> {
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        match work().await {
+            Err(error) if tries < TRIES && busy(&error.to_string()) => tokio::time::sleep(WAIT * tries.min(4)).await,
             done => return done,
         }
     }
@@ -184,8 +237,8 @@ pub async fn sign_in(email: &str, password: &str, team: Option<&str>, server: Op
         bail!("the anisette server's address must start with https://");
     }
     let mut account = log_in(&email, password, server, &ask).await?;
-    let mut developer = DeveloperSession::from_account(&mut account).await?;
-    let teams = developer.list_teams().await?;
+    let mut developer = through_busy(async || DeveloperSession::from_account(&mut account).await).await?;
+    let teams = through_busy(async || developer.list_teams().await).await?;
     let team = choose_team(teams, team, &ask).await?;
     let has_certificate = Arc::new(AtomicBool::new(false));
     let has = has_certificate.clone();
@@ -296,11 +349,55 @@ mod tests {
     }
 
     #[test]
-    fn only_a_busy_server_is_tried_again() {
-        assert!(busy(
-            &report!("HTTP status server error (503 Service Temporarily Unavailable)").context("Failed to log in").into_dynamic()
-        ));
-        assert!(!busy(&report!("auth error -22406").into_dynamic()));
+    fn a_sign_in_begins_again_only_where_that_can_help_and_costs_nothing() {
+        let busy = "HTTP status server error (503 Service Temporarily Unavailable)";
+        let says = |text: &str, asked| again(&format!("Failed to log in to Apple ID: {text}"), asked);
+        assert_eq!(says("GrandSlam error during initial login request: Auth error -29004: x", false), Again::NewIdentity);
+        assert_eq!(says(&format!("Failed to send initial login request: {busy}"), false), Again::Free);
+        assert_eq!(says(&format!("Failed to get anisette data for login: {busy}"), false), Again::Free);
+        assert_eq!(says(&format!("Failed to send proof login request: {busy}"), false), Again::Proof);
+        // A wrong password or account, and anything new: once.
+        for refused in ["Auth error -22406: x", "Auth error -20970: x", "Auth error -20209: x", "something new"] {
+            assert_eq!(says(refused, false), Again::No, "{refused}");
+        }
+        // After a code was asked for, only what comes after the right one.
+        assert_eq!(says(&format!("Failed to complete trusted device 2FA: {busy}"), true), Again::No);
+        assert_eq!(says("Auth error -29004: x", true), Again::No);
+        assert_eq!(again(&format!("Failed to login again: Failed to send initial login request: {busy}"), true), Again::Free);
+        assert_eq!(again(&format!("Failed to login again: Failed to send proof login request: {busy}"), true), Again::Proof);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_busy_server_is_waited_for_and_a_refusal_is_not() {
+        let mut left = 3;
+        let done = through_busy(async || {
+            left -= 1;
+            if left > 0 { Err(report!("502 Bad Gateway").into_dynamic()) } else { Ok(left) }
+        });
+        assert_eq!(done.await.unwrap(), 0);
+        let mut asked = 0;
+        let refused: Result<(), _> = through_busy(async || {
+            asked += 1;
+            Err(report!("Developer error 1102").into_dynamic())
+        })
+        .await;
+        assert!(refused.is_err() && asked == 1);
+    }
+
+    /// Against Apple and the anisette server, with a new address that is nobody's: both answer, and
+    /// what Apple refuses is the account, not this companion. By hand, before a release:
+    /// cargo test -p pocket-setup apple_refuses -- --ignored --nocapture
+    #[cfg(windows)]
+    #[tokio::test]
+    #[ignore = "uses the network"]
+    async fn apple_refuses_the_account_not_the_companion() {
+        crate::init();
+        let never: Ask = Arc::new(|_| panic!("asked"));
+        let nobody = format!("{}@icloud.com", uuid::Uuid::new_v4().simple());
+        let error = sign_in(&nobody, "not a password", None, None, never).await.err().unwrap();
+        let problem = crate::Problem::of(&error);
+        println!("{}: {}", problem.title, problem.detail);
+        assert_eq!(problem.title, "That email isn't an Apple Account");
     }
 
     #[test]

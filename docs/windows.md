@@ -56,8 +56,11 @@ Nothing in the companion can go round that.
   sign-in describes itself to Apple as a Mac's. The server sees your internet address and that a
   sign-in happens, never your account or password. **Advanced** on the sign-in page takes another
   server's address, such as your own.
-- **When Apple refuses:** "busy" is Apple's server, not your password; wait a few minutes. For
-  other refusals, choose **Start Fresh** under **Advanced** and sign in again.
+- **When Apple refuses:** in December 2026 Apple turned away about half of all first sign-ins made
+  this way, whatever the account ("possible environment mismatch"), and its server was often busy. The
+  companion tries again by itself, with a new device identity where that is what helps, for up to a
+  minute, and never sends your password's proof more than twice. If it still fails, wait a few
+  minutes. For other refusals, choose **Start Fresh** under **Advanced** and sign in again.
 
 ## What it keeps
 
@@ -93,7 +96,7 @@ is the newest, and sends nothing about you with that.
    app the Mac companion installed. Its compatibility libraries are made from
    `windows/imports.json`, the names of the Apple and Steam functions the client imports: after a
    game update that imports others, write it again with `--for-client --write-plan`
-   (`tests/run.sh` checks it when a client is there).
+   (`tests/run.sh` checks that it covers the client that is there).
 2. **Signing** (`install.rs`): the device and app identifier registered with the player's account,
    a certificate and profile, the app signed and copied over the cable. The companion asks Apple
    for its own certificate first and stops if Apple doesn't answer, rather than have a second one

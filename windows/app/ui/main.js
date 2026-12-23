@@ -62,7 +62,7 @@ function draw() {
     : `Signs Pocket ${state.version} with your Apple Account and installs it on ${name}. It takes a minute or two.`;
   $("#another").hidden = !another;
   $("#another").textContent = `The Pocket on ${name} was signed with a different Apple Account. This adds a second one, which downloads the game again. To renew the one you have, sign in with the account you used before.`;
-  for (const stop of $$(".stop")) stop.hidden = !state.busy;
+  for (const part of $$(".stop, .working")) part.hidden = !state.busy;
   if (before) {
     $("#installed-title").textContent = `Pocket ${before.version} is on ${before.deviceName}`;
     $("#installed-text").textContent = `It opens until ${day(before.expires)}.`;

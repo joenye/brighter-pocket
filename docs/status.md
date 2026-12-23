@@ -58,10 +58,12 @@ Seen on the iPhone Duo:
 
 - **A setup from Windows on a real iPhone or iPad** (1.0.0, docs/windows.md): nobody has yet signed in to
   Apple with the companion for Windows and installed Pocket with it. Tested instead: its own tests, as a
-  Windows program too; its window, with the answers made up; Apple's own reader opening the identity it
-  hands over; the app it carries, in the simulator, downloading the game. Left to a first device: Apple
-  accepting the sign-in, the copy over USB from Windows, and iOS accepting the game's code signed on the
-  phone with a certificate named "iPhone Developer" (next entry, for a free account).
+  Windows program too; its window, with the answers made up; Apple's own reader opening the identity it hands
+  over; the companion's sign-in as far as Apple's answer to an address that is nobody's; the app it carries,
+  in the simulator, downloading the game (v0.106.4), going on after it was closed, signing its code and
+  starting it. Left to a first device: Apple accepting the sign-in, the copy over USB from Windows, and iOS
+  accepting the game's code signed on the phone with a certificate named "iPhone Developer" (next entry, for a
+  free account).
 - **A free Personal Team's build past its start** (patch 0031; a player's result is in the
   table above): the game's memory without the paid capabilities is not measured, and the app
   signing a container itself with a free account's identity, as a game update on the phone
