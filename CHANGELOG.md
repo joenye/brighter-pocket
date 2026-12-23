@@ -1,8 +1,9 @@
 # Changelog
 
 What changed in each release of Brighter Pocket: the app on your iPhone or iPad and Brighter
-Pocket Companion, the macOS app that sets it up and renews it (one version for both, `VERSION`).
-This is the one source of the release notes: the companion shows its version's section after it
+Pocket Companion, the macOS or Windows app that sets it up and renews it (one version for all,
+`VERSION`).
+This is the one source of the release notes: the macOS companion shows its version's section after it
 updates itself, each GitHub release's notes and appcast entry are its section, and
 [brighteratlas.com's What's New](https://brighteratlas.com/whats-new?for=pocket) is generated
 from it (brighter-atlas `scripts/pocket/notes.ts`). So each section is written as those notes are:
@@ -13,6 +14,14 @@ most 200 characters), for players, with no dashes, emoji or exclamation marks.
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [1.0.0] - 2026-12-23
+
+Set up from Windows
+
+- Brighter Pocket Companion is now on Windows too, in beta: install and renew Brighter Pocket from a PC, with no Mac or Xcode.
+- Set up from a PC, Brighter Pocket downloads the game from Steam on your phone, so it doesn't need to be on the computer.
+- A game download or update that gets cut short now goes on where it stopped, and trying again reconnects to Steam first.
 
 ## [0.9.7] - 2026-12-07
 
