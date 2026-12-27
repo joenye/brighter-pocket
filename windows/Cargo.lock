@@ -504,7 +504,7 @@ dependencies = [
 
 [[package]]
 name = "brighter-pocket-companion"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "pocket-setup",
  "rootcause",
@@ -3763,7 +3763,7 @@ dependencies = [
 
 [[package]]
 name = "pocket-setup"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "apple-codesign-quick",
  "futures",
