@@ -15,6 +15,12 @@ most 200 characters), for players, with no dashes, emoji or exclamation marks.
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-27
+
+Crash beside a playing video fixed
+
+- Fixed a crash when a video plays beside Pocket. Renew Pocket with the companion to get it.
+
 ## [1.0.1] - 2026-12-23
 
 No Microsoft Store app needed on Windows

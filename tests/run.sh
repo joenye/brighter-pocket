@@ -8,7 +8,7 @@
 # platform (tools/prepare.py) and the profile is valid (the platform's own checker); each part
 # that runs on the host passes its tests there, with sanitizers (the offline Steam library, the
 # folder-walk guard, the AIR 1.x module rule, background Metal, the Steam session, downloads and
-# updates, reports, the trackpad); every layer source compiles for arm64 iOS and the iOS
+# updates, reports, sound requests, the trackpad); every layer source compiles for arm64 iOS and the iOS
 # Simulator, warnings as errors; the whole app builds (tools/build_ios.py).
 # With a client in client/ too (tools/fetch_client.py): the analysis finds a provider for
 # every import, and the committed imports.json has them all; Tolkara's own loader, built for the
@@ -86,6 +86,10 @@ step "what a report leaves out, and when Pocket says it closed unexpectedly (hos
 xcrun clang -fobjc-arc -O1 -g -Wall -Wextra -Werror "${SAN[@]}" -fno-sanitize-recover=all -iquote pocket/launcher/Pocket \
     tests/reports_test.m pocket/launcher/Pocket/PocketReportText.m -framework Foundation -o "$OUT/reports_test"
 "$OUT/reports_test"
+
+step "sound asked for in parts (host)"
+cc -std=c11 -Wall -Wextra -Werror -O1 -g "${SAN[@]}" -fno-sanitize-recover=all tests/render_parts_test.c -o "$OUT/render_parts_test"
+"$OUT/render_parts_test"
 
 step "touch trackpad gestures (host)"
 cc -std=c11 -Wall -Wextra -Werror -O1 -g "${SAN[@]}" -fno-sanitize-recover=all -I"$OUT/platform/translation/AppKit" \

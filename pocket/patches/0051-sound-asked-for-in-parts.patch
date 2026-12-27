@@ -1,0 +1,56 @@
+Ask the game for its sound in parts it has room for.
+
+iOS chooses how many frames a sound request is, for every app that plays at once, and sometimes asks
+for 4096; a Mac asks for some 512. Brighter Shores mixes a request whole into buffers with room for
+2048 frames, so the larger one wrote over its other sound objects and the game crashed, again at
+each start while the size stayed (iPhone Duo, iOS 27.3.1, 2026-12-27). The output's callback is now
+asked for at most 1024 frames at a time (pocket/translation/AudioToolbox/RenderParts.h,
+tests/render_parts_test.c), and the log line every five seconds has the largest request seen.
+The game registers its callback in the global scope, which the adapter passed on as it was: both
+scopes go through it now (the same callback to an output unit).
+Upstream candidate: brand-free, for any game made for a Mac's request sizes.
+
+--- a/translation/AudioToolbox/Output.m
++++ b/translation/AudioToolbox/Output.m
+@@ -1,12 +1,14 @@
+ #import <AudioToolbox/AudioToolbox.h>
+ #import <AVFAudio/AVFAudio.h>
+ #import "AKSupport.h"
++#import "RenderParts.h"
+ #include <dlfcn.h>
+ #include <stdatomic.h>
+ @interface AKAudioRenderProbe : NSObject {
+ @public
+     AURenderCallbackStruct original;
+     atomic_uint_fast64_t calls, frames, nonzeroBuffers, errors, silent;
++    atomic_uint largest;
+ }
+ @end
+ @implementation AKAudioRenderProbe @end
+@@ -22,14 +24,15 @@
+             NSMutableArray *groups=[NSMutableArray new];
+             @synchronized(renderProbes) { for(NSArray *group in renderProbes.allValues)[groups addObject:[group copy]]; }
+             for(NSArray *group in groups)for(AKAudioRenderProbe *probe in group) {
+-                AKLogC("audio render calls=%llu frames=%llu nonzero_buffers=%llu errors=%llu silence_flags=%llu",(unsigned long long)atomic_load(&probe->calls),(unsigned long long)atomic_load(&probe->frames),(unsigned long long)atomic_load(&probe->nonzeroBuffers),(unsigned long long)atomic_load(&probe->errors),(unsigned long long)atomic_load(&probe->silent));
++                AKLogC("audio render calls=%llu frames=%llu nonzero_buffers=%llu errors=%llu silence_flags=%llu largest=%u",(unsigned long long)atomic_load(&probe->calls),(unsigned long long)atomic_load(&probe->frames),(unsigned long long)atomic_load(&probe->nonzeroBuffers),(unsigned long long)atomic_load(&probe->errors),(unsigned long long)atomic_load(&probe->silent),(unsigned)atomic_load(&probe->largest));
+             }
+         });dispatch_resume(timer);
+     });
+ }
+ static OSStatus observeRender(void *context,AudioUnitRenderActionFlags *flags,const AudioTimeStamp *time,UInt32 bus,UInt32 frames,AudioBufferList *buffers) {
+     AKAudioRenderProbe *probe=(__bridge AKAudioRenderProbe *)context;
+-    OSStatus status=probe->original.inputProc(probe->original.inputProcRefCon,flags,time,bus,frames,buffers);
++    OSStatus status=AKRenderInParts(&probe->original,flags,time,bus,frames,buffers);
++    if(frames>atomic_load_explicit(&probe->largest,memory_order_relaxed))atomic_store_explicit(&probe->largest,frames,memory_order_relaxed);
+     atomic_fetch_add_explicit(&probe->calls,1,memory_order_relaxed);
+     atomic_fetch_add_explicit(&probe->frames,frames,memory_order_relaxed);
+     if(status)atomic_fetch_add_explicit(&probe->errors,1,memory_order_relaxed);
+@@ -126,7 +129,7 @@
+         UInt32 requested=0,current=0;
+         if(!data || size!=sizeof requested)s=kAudioUnitErr_InvalidPropertyValue;
+         else { memcpy(&requested,data,sizeof requested);s=defaultOutput(&current);if(!s && requested!=current)s=kAudioUnitErr_InvalidPropertyValue; }
+-    } else if(property==kAudioUnitProperty_SetRenderCallback && scope==kAudioUnitScope_Input && element==0 && data && size==sizeof(AURenderCallbackStruct) && remoteOutput(unit)) {
++    } else if(property==kAudioUnitProperty_SetRenderCallback && (scope==kAudioUnitScope_Input || scope==kAudioUnitScope_Global) && element==0 && data && size==sizeof(AURenderCallbackStruct) && remoteOutput(unit)) {
+         prepareProbes();AKAudioRenderProbe *probe=[AKAudioRenderProbe new];memcpy(&probe->original,data,size);
+         if(probe->original.inputProc) {
+             AURenderCallbackStruct observed={observeRender,(__bridge void *)probe};

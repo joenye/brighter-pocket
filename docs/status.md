@@ -1,6 +1,6 @@
 # Status
 
-As of 23 December 2026. **Brighter Shores runs on an iPhone**, signed in to Steam on the device,
+As of 27 December 2026. **Brighter Shores runs on an iPhone**, signed in to Steam on the device,
 and plays: the macOS client, unchanged, through Tolkara and this layer.
 
 ## On a device
@@ -14,6 +14,7 @@ and plays: the macOS client, unchanged, through Tolkara and this layer.
 |iPhone 14 Pro Max (a player's own build, with a free Apple Account)|iOS 27.0.1|**Local signing, a free Personal Team**|With 0.9.0 the app installed and opened, and the game stopped while starting: iOS refused the Mac-built page container (`code signature invalid ... (errno=1)` from dyld), then signed as `tolkara.page-container`, which a free account's profile does not match. With 0.9.1, which signs it under the app's bundle identifier (patch 0043, docs/architecture.md), the player reported it working. 2026-11-15.|
 |iPhone19,4 (iPhone Duo)|iOS 27.2|Local signing|**Another device playing**: with Brighter Shores open on a PC through the Steam client, the app asks; Play Here ends the game on the PC (`CMsgClientKickPlayingSession`), and the game starts here signed in and logs in to its servers. Started again on the PC, it ends this session (LoggedInElsewhere); the app signs in again within the keepalive and waits, not playing, and the game's next login asks again (Not Now left the PC playing). No sign-in to Steam asked. 2026-11-19.|
 |iPhone19,4 (iPhone Duo)|iOS 27.2.1|Local signing|**Background Metal guard** (patch 0047, `BackgroundMetal.m`): switching to another app and back in Brighter Shores v0.106.0 keeps room and entity graphics loaded instead of dropping background blit uploads. 2026-12-07.|
+|iPhone19,4 (iPhone Duo)|iOS 27.3.1|Local signing|**Beside a playing video** (patch 0051): with a video in split screen iOS asked for 4096 frames of sound at once and Brighter Shores v0.106.4 crashed on entering the world, each time; asked in parts, it plays on beside the video (`largest=4096` in the log, no crash). 2026-12-27.|
 
 Seen on the iPhone Duo:
 

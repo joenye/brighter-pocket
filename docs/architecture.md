@@ -307,6 +307,9 @@ that; the client never makes its own code writable, so all three apply:
 
 ## In the background
 
+iOS chooses how much sound it asks for at once, up to 4096 frames, and the game has room for 2048: the
+output adapter asks the game in parts of at most 1024 (patch 0051, `translation/AudioToolbox/RenderParts.h`).
+
 The audio adapters hold an `AVAudioSession` in the playback category while the game's sound
 runs, mixing with other apps' (patch 0050); with `UIBackgroundModes` `audio` (patch 0026) iOS keeps the app running while it plays,
 so switching to another app (a browser, the Steam Mobile app for a Steam Guard code) leaves the
