@@ -251,7 +251,8 @@ def build(out: Path | None = None, client: Path | None = None, simulator: bool =
     plist = info_plist(tree, tools, bundle_id, icons(tree, app), "local-signing" if windows else "external-jit")
     if windows:
         plist.update(WINDOWS_KEYS)
-    (app / "Info.plist").write_bytes(plistlib.dumps(plist, fmt=plistlib.FMT_BINARY))
+    # (as text for Windows: whoever sets it up by hand edits it there, docs/manual-windows.md)
+    (app / "Info.plist").write_bytes(plistlib.dumps(plist, fmt=plistlib.FMT_XML if windows else plistlib.FMT_BINARY))
     (app / "PkgInfo").write_text("APPL????")
 
     sign(app, build_dir, simulator)
