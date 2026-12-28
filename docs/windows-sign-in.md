@@ -5,7 +5,7 @@ The companion for Windows signs in to Apple to put Pocket on your iPhone or iPad
 - **It is not Apple's own way.** The companion signs in as Xcode does, through
   [isideload](https://github.com/nab138/isideload), the library sideloading tools use. Apple
   doesn't support it for other apps, has blocked it several times since October 2026, and could
-  act on an account that uses it. If that worries you, use an Apple Account made for this.
+  act on an account that uses it.
 - **Your password** goes only to Apple: the sign-in proves you know it without sending it. It is
   not kept, so each renewal asks again.
 - **The anisette server.** Apple asks every sign-in for data naming the device it comes from, which

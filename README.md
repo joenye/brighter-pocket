@@ -81,10 +81,8 @@ the source code you can see here, and [you can verify that yours was](docs/verif
 
 ## Installation
 
-Whichever computer you use, you need an iPhone or iPad on iOS 17 or later with about 2 GB free, a cable,
-and a Steam account that owns
-[Brighter Shores](https://store.steampowered.com/app/2791440/Brighter_Shores/). The game downloads on the
-phone: the computer needs neither Steam nor the game. With a free Apple Account, you renew Brighter Pocket from the computer once a week; miss one
+Whichever computer you use, you need an iPhone or iPad on iOS 17 or later with about 2 GB free and a
+data cable. The game downloads on the phone: the computer needs neither Steam nor the game. With a free Apple Account, you renew Brighter Pocket from the computer once a week; miss one
 and nothing is lost. An [Apple Developer Program](https://developer.apple.com/programs/) membership
 ($99 a year, paid to Apple) makes it once a year.
 
@@ -136,8 +134,7 @@ Xcode. It's new, so please
 [tell us](https://github.com/joenye/brighter-pocket/issues) if something goes wrong. You also need:
 
 - A PC with Windows 10 or 11 (64-bit).
-- An Apple Account. A free one should do, and you can [make one](https://account.apple.com) just for
-  this.
+- An Apple Account. A free one should do.
 
 1. **Read [what to know before signing in](docs/windows-sign-in.md).** The
    companion signs in to Apple the way Xcode does, which Apple doesn't support for other apps.

@@ -3,8 +3,8 @@
 What Brighter Pocket Companion automates, done by hand in Terminal. You don't need the companion for any of it. On
 Windows, use [these steps](manual-windows.md) instead.
 
-You need an iPhone or iPad on iOS 17 or later with about 2 GB free, a data cable, an Apple Account (a free one
-should do) and a Steam account with Brighter Shores, free to play, in its library.
+You need an iPhone or iPad on iOS 17 or later with about 2 GB free, a data cable and an Apple Account (a free
+one should do).
 
 You also need a Mac with Apple silicon on macOS 26.6 or later, [Homebrew](https://brew.sh), and
 [Xcode](https://apps.apple.com/app/xcode/id497799835), opened once and signed in to your Apple Account

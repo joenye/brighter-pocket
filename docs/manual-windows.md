@@ -7,11 +7,9 @@ You need:
 
 - 64-bit Windows 10 or 11.
 - An iPhone or iPad on iOS 17 or later with about 2 GB free, and a data cable.
-- A Steam account with Brighter Shores, free to play, in its library.
 - A free [GitHub account](https://github.com/signup): GitHub asks for one before the download in step 2.
-- **An Apple Account made just for this** ([make one](https://account.apple.com)). Signing from a PC isn't Apple's own
-  way ([what to know first](windows-sign-in.md)), and the tool in step 3 removes an existing certificate of the
-  account's without asking if Apple allows no more. Anything signed with it would stop opening.
+- An Apple Account. A free one should do. Signing from a PC isn't Apple's own way
+  ([what to know first](windows-sign-in.md)).
 
 1. **Let your PC reach your phone.** Install Apple's own Apple Devices, and the two tools the next steps use:
 
@@ -55,7 +53,8 @@ You need:
    .\plumesign.exe account certificates
    ```
 
-   If it lists any that aren't from these steps, stop here and use another Apple Account.
+   **If it lists any that aren't from these steps, stop here.** Where Apple allows no more of them, plumesign removes
+   one without asking, and anything signed with it stops opening.
 4. **Sign Pocket and install it.** First give it a passphrase. Pocket signs each game update on the phone with a key
    you hand it in step 5, and this lets only your Pocket open that key:
 
