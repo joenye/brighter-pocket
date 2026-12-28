@@ -155,7 +155,7 @@ Xcode. It's new, so please
 
 ### Manual setup
 
-[docs/manual-setup.md](docs/manual-setup.md) has every step written out, from macOS or Windows.
+Every step written out: [from Windows](docs/manual-windows.md) or [from macOS](docs/manual-macos.md).
 
 ## Updates and renewing
 

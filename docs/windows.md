@@ -2,7 +2,7 @@
 
 The companion for Windows (`windows/`) installs and renews Pocket on an iPhone or iPad from a PC, with no
 Mac and no Xcode. To set it up, see [From Windows](../README.md#from-windows), or each step written out
-in [Manual setup](manual-setup.md#from-windows).
+in [Manual setup](manual-windows.md).
 
 **It's new.** If a step fails, please
 [open an issue](https://github.com/joenye/brighter-pocket/issues) with what **Copy Bug Report** gives you.
