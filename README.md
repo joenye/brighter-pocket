@@ -14,7 +14,7 @@ players they're welcome to use ([reference](#references)). You install it from a
 Windows PC (new) with the free **Brighter Pocket Companion**, then play on the phone, where the app
 is called **Pocket**.
 
-[Website](https://brighteratlas.com/pocket) · [Demo video](https://youtu.be/mTfPaKSjt6o) ·
+[Website](https://brighteratlas.com/pocket) · [Demo video](https://youtu.be/JI0_k4q7Lbs) ·
 [Discord](https://discord.gg/XQeGGaBexH) · [Jump to installation](#installation)
 
 - [Features](#features)

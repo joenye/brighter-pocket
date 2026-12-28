@@ -66,6 +66,10 @@ Seen on the iPhone Duo:
   account, 13 November, above; the download and the first start in the simulator), but not one after the
   other on a phone, and the signing not yet with a free account (below). A phone set up before 1.0.0 keeps
   its game when renewed.
+- **The manual steps from Windows** (docs/manual-setup.md, 28 December 2026): not followed yet with a real Apple
+  Account and phone, nor the build in a fork. Tested instead: the page's own PowerShell for the passphrase and the
+  key file, on Windows 11 with a made-up certificate and profile; Apple's reader opening that key file, only with
+  its passphrase; and plumesign 2.7.3 signing the edited app.
 - **A setup from Windows on a real iPhone or iPad** (1.0.0, docs/windows.md): nobody has yet signed in to
   Apple with the companion for Windows and installed Pocket with it. Tested instead: its own tests, as a
   Windows program too; its window, with the answers made up; Apple's own reader opening the identity it hands
