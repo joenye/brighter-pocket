@@ -73,7 +73,7 @@ install Pocket, so these steps use it too.
    If the PC has iTunes or Apple Devices, it may be there already.
 3. **Connect your phone**, unlock it and tap **Trust**.
 4. **Sign in to Apple** with your Apple Account and the code Apple sends you.
-   [What to know first](windows.md#what-to-know-before-signing-in).
+   [What to know first](windows-sign-in.md).
 5. **Choose Install Pocket.**
 6. **Allow it on the phone.** With a free account, the first time: **Settings > General > VPN & Device
    Management**, tap your account, then **Trust**. Then turn on **Developer Mode** in

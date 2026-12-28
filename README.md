@@ -62,7 +62,7 @@ What that means in practice:
   servers of its own.
 - **Your password goes only to Steam.** The sign-in Steam returns is kept in the phone's keychain.
   The Windows companion signs in to Apple for you:
-  [what to know before signing in](docs/windows.md#what-to-know-before-signing-in).
+  [what to know before signing in](docs/windows-sign-in.md).
 - **No tracking.** Nothing counts who uses Brighter Pocket or how. Besides Steam, the app and the
   companions only ask GitHub whether there is a new version.
 - **Nothing from the game is included.** Your phone downloads it from Steam as you, so you need to own
@@ -74,24 +74,8 @@ game's own, signed with your own Apple Account, and a new one after each game up
 
 ## Verify it yourself
 
-You don't have to take our word for any of this. From macOS, the companion builds Brighter Pocket on
-your own device, with your own Xcode, from this repository, so what runs on your phone is code you
-can read. Windows has no Xcode, so there the companion carries the app already built, by GitHub
-Actions from this same repository, and signs it with your Apple Account.
-
-- **Have it reviewed.** Not a programmer? Ask an AI assistant, for example: *"Review
-  github.com/joenye/brighter-pocket. Does it change the Brighter Shores client, read the game's
-  memory or screen, automate input, touch the game's network traffic, or send my Steam password
-  or any data anywhere other than Steam? Check each claim in its README against the code."*
-- **Where to look.** Steam sign-in, the game's download and its updates: `pocket/launcher/Pocket/`. The
-  macOS companion: `pocket/management/`. The Windows companion, its Apple sign-in included:
-  `windows/core/src/`. Changes to Tolkara: `pocket/patches/`, each with its reason at the top.
-- **Check the download.** Each companion release is built by GitHub Actions
-  (`.github/workflows/release.yml`) with a public build record tying it to its commit:
-  `gh attestation verify Brighter-Pocket-Companion.dmg -R joenye/brighter-pocket`, or
-  `Brighter-Pocket-Companion-Setup.exe` for Windows. The release's `SHA256SUMS` lists both
-  downloads' checksums.
-- **Or build the companion yourself**: see [For developers](#for-developers).
+You don't have to take our word for it. The companion you download is built by GitHub's own machines, from
+the source code you can see here, and [you can verify that yours was](docs/verify.md).
 
 <a name="set-up"></a>
 
@@ -155,7 +139,7 @@ Xcode. It's new, so please
 - An Apple Account. A free one should do, and you can [make one](https://account.apple.com) just for
   this.
 
-1. **Read [what to know before signing in](docs/windows.md#what-to-know-before-signing-in).** The
+1. **Read [what to know before signing in](docs/windows-sign-in.md).** The
    companion signs in to Apple the way Xcode does, which Apple doesn't support for other apps.
 2. **Download**
    [**Brighter-Pocket-Companion-Setup.exe**](https://github.com/joenye/brighter-pocket/releases/latest/download/Brighter-Pocket-Companion-Setup.exe)
