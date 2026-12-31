@@ -3,10 +3,17 @@
 [workspace]
 resolver = "3"
 members = ["core", "app"]
+exclude = ["isideload"]
+
+# isideload 0.6.4 with its author's sign-in changes from 1.0.1 and 1.0.2: since 25 December 2026 Apple
+# refuses a sign-in that does not name its app (-20970). base_headers is public here, for a test.
+# 1.0 also signs apps another way: move to it, and drop this copy, once that is tried on a phone.
+[patch.crates-io]
+isideload = { path = "isideload" }
 
 [workspace.package]
 # The release's, VERSION (core/src/lib.rs tests that they agree).
-version = "1.0.2"
+version = "1.0.3"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/joenye/brighter-pocket"

@@ -351,6 +351,8 @@ fn replaceable(existing: &[DevelopmentCertificate]) -> Vec<Certificate> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use isideload::anisette::AnisetteClientInfo;
+    use isideload::auth::grandslam::GrandSlam;
 
     fn team(id: &str) -> DeveloperTeam {
         DeveloperTeam { name: Some(format!("Team {id}")), team_id: id.into(), r#type: None, status: None }
@@ -423,7 +425,21 @@ mod tests {
         let error = sign_in(&nobody, "not a password", None, None, never).await.err().unwrap();
         let problem = crate::Problem::of(&error);
         println!("{}: {}", problem.title, problem.detail);
-        assert_eq!(problem.title, "That email isn't an Apple Account");
+        assert_eq!(problem.title, "Apple didn't accept that email");
+    }
+
+    /// Since 25 December 2026 Apple answers a sign-in that does not with -20970, whatever the account.
+    #[test]
+    fn a_sign_in_names_its_app_to_apple() {
+        let mac = AnisetteClientInfo { client_info: "a Mac".into(), user_agent: "akd".into() };
+        let headers = GrandSlam::base_headers(&mac, false).unwrap();
+        for (name, value) in [
+            ("X-Apple-Client-App-Name", "Xcode"),
+            ("X-Apple-I-Client-Bundle-Id", "com.apple.dt.Xcode"),
+            ("X-Apple-I-SRL-NO", "C02000000000"),
+        ] {
+            assert_eq!(headers.get(name).map(|v| v.to_str().unwrap()), Some(value), "{name}");
+        }
     }
 
     #[test]

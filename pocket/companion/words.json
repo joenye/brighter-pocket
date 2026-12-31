@@ -35,8 +35,8 @@
       "id": "no-such-account",
       "on": "PC",
       "says": ["-20970"],
-      "title": "That email isn't an Apple Account",
-      "advice": "Check the email, then sign in again. You can make a free account at account.apple.com.",
+      "title": "Apple didn't accept that email",
+      "advice": "Check the email, then sign in again. If it's right, Apple may have changed something: look for a new version of this companion.",
       "step": "account"
     },
     {

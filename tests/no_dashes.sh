@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 DASH=$'\xe2\x80[\x93\x94]'
 found=0
 if LC_ALL=C git grep -n "$DASH" -- ':!platform' ':!emulator/dynarmic-patches' ':!pocket/launcher/Pocket/zstd' \
-    ':!pocket/patches'; then found=1; fi
+    ':!windows/isideload' ':!pocket/patches'; then found=1; fi
 if LC_ALL=C git grep -nE "^[+]([^+]|[+][^+]).*$DASH|^[+]$DASH" -- pocket/patches; then found=1; fi
 if [ "$found" = 1 ]; then
     echo "em or en dashes above: CLAUDE.md allows none in code, comments or docs"

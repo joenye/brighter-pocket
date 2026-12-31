@@ -15,6 +15,12 @@ most 200 characters), for players, with no dashes, emoji or exclamation marks.
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-31
+
+Signing in from Windows works again
+
+- Fixed signing in on Windows, which said "That email isn't an Apple Account" since Apple changed its sign-in on 25 December.
+
 ## [1.0.2] - 2026-12-27
 
 Crash beside a playing video fixed

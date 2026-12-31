@@ -17,4 +17,5 @@ The companion for Windows signs in to Apple to put Pocket on your iPhone or iPad
   this way, whatever the account ("possible environment mismatch"), and its server was often busy. The
   companion tries again by itself, with a new device identity where that is what helps, for up to a
   minute, and never sends your password's proof more than twice. If it still fails, wait a few
-  minutes. For other refusals, choose **Start Fresh** under **Advanced** and sign in again.
+  minutes. Since 25 December 2026 Apple also refuses a sign-in that doesn't name its app, as if the
+  email were wrong (-20970): companions up to 1.0.2 can't sign in, so use a newer one. For other refusals, choose **Start Fresh** under **Advanced** and sign in again.

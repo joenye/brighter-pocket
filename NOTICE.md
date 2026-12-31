@@ -46,7 +46,8 @@ The companion for Windows (`windows/`) signs in to Apple, signs the app and inst
 (LGPL-2.1-or-later; the companion's whole source is here, so it can be built with another version)
 and **idevice** (MIT, github.com/jkcoxson/idevice); its window is **Tauri** (MIT or Apache-2.0).
 They and the crates in `windows/Cargo.lock` are under their own licences, which its installer
-carries (`tools/windows_licenses.py`); none of them is in this repository. **Slashplayed**'s
+carries (`tools/windows_licenses.py`). Of them only isideload is in this repository: 0.6.4 at
+`windows/isideload/`, with the sign-in changes of its 1.0.2 (`windows/Cargo.toml`). **Slashplayed**'s
 companion for Windows was read for what goes wrong with Apple's sign-in and Developer Mode; no
 code was copied from it.
 

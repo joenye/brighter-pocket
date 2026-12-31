@@ -504,7 +504,7 @@ dependencies = [
 
 [[package]]
 name = "brighter-pocket-companion"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "pocket-setup",
  "rootcause",
@@ -2554,8 +2554,6 @@ dependencies = [
 [[package]]
 name = "isideload"
 version = "0.6.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8dfa79c8a03726544c1a5d01036a3fc2706b793d8827729a8c6eabe2ffe2de3c"
 dependencies = [
  "aes 0.9.4",
  "aes-gcm",
@@ -3763,7 +3761,7 @@ dependencies = [
 
 [[package]]
 name = "pocket-setup"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "apple-codesign-quick",
  "futures",

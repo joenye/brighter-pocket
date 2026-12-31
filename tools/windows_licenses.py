@@ -4,7 +4,7 @@
 usage: tools/windows_licenses.py [--out windows/app/licenses.txt]
 
 Every crate `cargo metadata` resolves for Windows, with the licence files in its source. A crate
-without one is named with its licence and repository. The LGPL one (apple-codesign-quick, the
+without one is named with its licence and repository. isideload is a copy in windows/isideload. The LGPL one (apple-codesign-quick, the
 signer isideload uses) allows this use because the whole program's source is public.
 """
 from __future__ import annotations
@@ -31,7 +31,7 @@ def main() -> None:
     used = {node["id"] for node in metadata["resolve"]["nodes"]}
     parts = ["Brighter Pocket Companion for Windows is MIT licensed: https://github.com/joenye/brighter-pocket\n"
              "It includes the work of others, under their own licences:\n"]
-    crates = sorted((p for p in metadata["packages"] if p["id"] in used and p["source"]), key=lambda p: (p["name"], p["version"]))
+    crates = sorted((p for p in metadata["packages"] if p["id"] in used and (p["source"] or p["name"] == "isideload")), key=lambda p: (p["name"], p["version"]))
     for crate in crates:
         folder = Path(crate["manifest_path"]).parent
         files = sorted(f for f in folder.iterdir() if f.is_file() and f.name.lower().startswith(NAMES))
