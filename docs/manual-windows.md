@@ -3,6 +3,9 @@
 What Brighter Pocket Companion automates, done by hand in PowerShell with public tools. You don't need the companion
 for any of it. On a Mac, use [these steps](manual-macos.md) instead.
 
+> **Signing in may not work by hand right now.** Apple changed its sign-in on 25 December 2026, and plumesign, the
+> tool step 3 uses, hasn't been updated since. Until it is, use [the companion](https://brighteratlas.com/pocket).
+
 You need:
 
 - 64-bit Windows 10 or 11.
