@@ -26,7 +26,8 @@ On a `v*` tag, with no one to approve it (Joe, 2026-11-13: it runs by itself):
    signed statement, kept by GitHub, that these files were built by this workflow from this
    commit. (The Pocket app inside the Windows installer may be from CI's run of the same commit.)
 5. It creates the GitHub release with the DMG, `Brighter-Pocket-Companion-Setup.exe`, `appcast.xml`
-   and `SHA256SUMS`, all at once.
+   and `SHA256SUMS`, all at once. Its page starts with a line of direct download links, Windows and
+   macOS, then this version's notes.
 
 The downloads' names never change, so `releases/latest/download/Brighter-Pocket-Companion.dmg` and
 `.../Brighter-Pocket-Companion-Setup.exe` are always the newest (the site links there). Every
@@ -127,5 +128,5 @@ A build without a public key (any local build until the key is committed, and fo
 updates off and says so in the menu and Settings. After an update, the companion shows the
 new version's CHANGELOG section once; Help > What's New shows it again.
 
-The Windows companion has no updater: when a newer release is out it says so, with a button to the
-releases page. The new installer replaces the old version and keeps its sign-in details.
+The Windows companion has no updater: when a newer release is out it says so, with a button that
+downloads its installer. The new installer replaces the old version and keeps its sign-in details.

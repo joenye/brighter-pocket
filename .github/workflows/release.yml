@@ -180,8 +180,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # The page starts with both downloads (its own files are at the foot, below the notes).
+          # Here only: the appcast is made from notes.md too, and an update prompt needs no links.
+          latest="https://github.com/$GITHUB_REPOSITORY/releases/latest/download"
+          {
+            echo "**Download:** [Windows]($latest/Brighter-Pocket-Companion-Setup.exe) or [macOS]($latest/Brighter-Pocket-Companion.dmg)"
+            echo
+            cat build/release/notes.md
+          } > "$RUNNER_TEMP/release-page.md"
           gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Brighter Pocket Companion $VERSION" --notes-file build/release/notes.md \
+            --title "Brighter Pocket Companion $VERSION" --notes-file "$RUNNER_TEMP/release-page.md" \
             "build/release/Brighter-Pocket-Companion.dmg#Brighter-Pocket-Companion.dmg (macOS)" \
             "build/release/Brighter-Pocket-Companion-Setup.exe#Brighter-Pocket-Companion-Setup.exe (Windows)" \
             build/release/appcast.xml build/release/SHA256SUMS
