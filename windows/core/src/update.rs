@@ -5,6 +5,8 @@
 use std::time::Duration;
 
 pub const LATEST: &str = "https://github.com/joenye/brighter-pocket/releases/latest";
+/// The newest installer itself: its name never changes (docs/releasing.md).
+pub const INSTALLER: &str = "https://github.com/joenye/brighter-pocket/releases/latest/download/Brighter-Pocket-Companion-Setup.exe";
 
 /// x.y.z of an address ending in /tag/vx.y.z.
 fn tagged(address: &str) -> Option<[u32; 3]> {

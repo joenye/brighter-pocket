@@ -317,6 +317,7 @@ fn open(app: AppHandle, page: &str) {
         "guide" => "https://github.com/joenye/brighter-pocket/blob/main/docs/windows.md",
         "discord" => "https://discord.gg/XQeGGaBexH",
         "releases" => update::LATEST,
+        "download" => update::INSTALLER,
         _ => return,
     };
     let _ = app.opener().open_url(url, None::<&str>);

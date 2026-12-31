@@ -15,6 +15,10 @@ most 200 characters), for players, with no dashes, emoji or exclamation marks.
 
 ## [Unreleased]
 
+Updates download straight away on Windows
+
+- On Windows, Download on the companion's update notice now gets the installer itself, not its page on GitHub.
+
 ## [1.0.3] - 2026-12-31
 
 Signing in from Windows works again
